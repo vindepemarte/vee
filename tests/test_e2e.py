@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 
 from engine.config import Config
+from engine.pipeline.s10_qc import _stream_durations
 from engine.runner import RunOutcome, run_project
 from tests.fixtures import CAMERA_LEAD_S, build_fixture
 
@@ -60,9 +61,15 @@ def test_pipeline_end_to_end(cfg: Config):
     reasons = {c["reason"] for c in edl["cuts"]}
     assert "silence" in reasons
 
-    # final duration matches the EDL within a second
+    # final video/audio streams match each other and the render plan
     probe = subprocess.run(
         ["ffprobe", "-v", "error", "-show_entries", "format=duration",
          "-of", "csv=p=0", str(final)], capture_output=True, text=True)
+    plan = json.loads((result.root / "work" / "render_plan.json").read_text())
     assert float(probe.stdout.strip()) == pytest.approx(
-        edl["edited_duration_s"], abs=1.0)
+        plan["edited_duration"], abs=0.75)
+    video_dur, audio_dur = _stream_durations(final)
+    assert video_dur is not None and audio_dur is not None
+    assert video_dur == pytest.approx(audio_dur, abs=0.05)
+    assert video_dur == pytest.approx(plan["edited_duration"], abs=0.05)
+    assert audio_dur == pytest.approx(plan["edited_duration"], abs=0.05)

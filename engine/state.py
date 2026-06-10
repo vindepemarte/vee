@@ -146,6 +146,22 @@ def mark_stage(paths: ProjectPaths, state: ProjectState, stage: str,
     save_state(paths, state)
 
 
+def stage_status(root: Path, stage: str) -> StageStatus | None:
+    """Best-effort status lookup without creating project directories."""
+    try:
+        raw = json.loads((root / "work" / "state.json").read_text())
+        status = raw.get("stages", {}).get(stage, {}).get("status")
+        if status in ("pending", "running", "done", "failed", "skipped"):
+            return status
+        return None
+    except Exception:
+        return None
+
+
+def stage_done(root: Path, stage: str) -> bool:
+    return stage_status(root, stage) == "done"
+
+
 # ---------------------------------------------------------------- folder tags
 
 def project_base_name(root: Path) -> str:

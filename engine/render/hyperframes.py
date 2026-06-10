@@ -47,6 +47,11 @@ def _subs(brand: dict, content: dict[str, str], duration: float) -> dict[str, st
     logo = resolve_logo(brand)
     logo_tag = (f'<img class="logo" src="logo{logo.suffix}" alt="" />'
                 if logo else "")
+    bullets = [
+        f"<li>{html.escape(line.strip())}</li>"
+        for line in content.get("bullets", "").splitlines()
+        if line.strip()
+    ]
     return {
         "{{LOGO_TAG}}": logo_tag,
         "{{BG}}": c["background"], "{{SURFACE}}": c["surface"],
@@ -58,6 +63,7 @@ def _subs(brand: dict, content: dict[str, str], duration: float) -> dict[str, st
         "{{TITLE}}": html.escape(content.get("title", "")),
         "{{SUBTITLE}}": html.escape(content.get("subtitle", "")),
         "{{TEXT_CONTENT}}": html.escape(content.get("text", "")),
+        "{{BULLETS_HTML}}": "\n".join(bullets),
         "{{KICKER}}": html.escape(content.get("kicker", "Chapter")),
     }
 

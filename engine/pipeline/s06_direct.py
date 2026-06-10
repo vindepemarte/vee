@@ -277,13 +277,22 @@ def _sanitize(ctx: PipelineContext, raw: LLMDirection, edited_dur: float,
             mode="fullscreen",
             content={"title": raw.title_card.title.strip()[:70],
                      "subtitle": raw.title_card.subtitle.strip()[:90]}))
-    for ch in raw.chapter_cards[:8]:
+    for ch in raw.chapter_cards[:10]:
         if ch.title.strip():
             insertions.append(Insertion(
                 kind="chapter-card", template="chapter-card",
                 t=clamp(ch.t_s, 0, edited_dur), duration_s=2.5,
                 mode="fullscreen", content={"title": ch.title.strip()[:60]}))
-    for co in raw.callouts[:6]:
+    for sl in raw.slides[:8]:
+        bullets = [b.strip()[:80] for b in sl.bullets if b.strip()][:5]
+        if sl.title.strip() and bullets:
+            insertions.append(Insertion(
+                kind="slide", template="slide",
+                t=clamp(sl.t_s, 0, edited_dur), duration_s=5.0,
+                mode="fullscreen",
+                content={"title": sl.title.strip()[:60],
+                         "bullets": "\n".join(bullets)}))
+    for co in raw.callouts[:14]:
         if co.text.strip():
             d = clamp(co.duration_s, 2.0, 8.0)
             insertions.append(Insertion(
@@ -297,10 +306,18 @@ def _sanitize(ctx: PipelineContext, raw: LLMDirection, edited_dur: float,
             content={"title": raw.end_card.title.strip()[:70],
                      "subtitle": raw.end_card.subtitle.strip()[:90]}))
 
-    # --- sfx: known names only
+    # --- sfx: known names only, and GUARANTEED whoosh on every fullscreen
+    # card (transitions must always be heard — not model-optional)
     known = set(sfx_catalog())
-    sfx = [SFXCue(t=clamp(s.t_s, 0, edited_dur), name=s.name)
+    sfx = [SFXCue(t=clamp(s.t_s, 0, edited_dur), name=s.name, gain_db=-10.0)
            for s in raw.sfx if s.name in known][:12]
+    if "whoosh" in known:
+        for ins in insertions:
+            if ins.mode != "fullscreen":
+                continue
+            if not any(abs(c.t - ins.t) < 0.5 for c in sfx):
+                sfx.append(SFXCue(t=ins.t, name="whoosh", gain_db=-10.0))
+    sfx.sort(key=lambda c: c.t)
 
     # --- chapters
     chapters = []
@@ -321,6 +338,19 @@ def _sanitize(ctx: PipelineContext, raw: LLMDirection, edited_dur: float,
         shorts.append(ShortPick(start=edited_to_master(a, edl),
                                 end=edited_to_master(b, edl),
                                 hook=s.hook.strip()[:80]))
+    if not shorts and ctx.cfg.shorts.enabled and edited_dur >= ctx.cfg.shorts.min_s:
+        longest = max(edl.keeps, key=lambda k: k.duration, default=None)
+        if longest and longest.duration >= ctx.cfg.shorts.min_s:
+            b = min(longest.end, longest.start + ctx.cfg.shorts.max_s)
+            shorts.append(ShortPick(
+                start=longest.start, end=b,
+                hook=(raw.title or "Watch this")[:80]))
+        else:
+            b = min(min(ctx.cfg.shorts.max_s, 60.0), edited_dur)
+            shorts.append(ShortPick(
+                start=edited_to_master(0.0, edl),
+                end=edited_to_master(b, edl),
+                hook=(raw.title or "Watch this")[:80]))
 
     return Direction(
         layouts=layouts, insertions=insertions, sfx=sfx, chapters=chapters,

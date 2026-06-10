@@ -18,7 +18,7 @@ from pathlib import Path
 from pydantic import BaseModel
 
 from ..context import PipelineContext
-from ..media import FFMPEG, measure_loudness, probe
+from ..media import FFMPEG, ffprobe_json, measure_loudness, probe
 from ..models import QCIssue, QCReport
 
 log = logging.getLogger("vee.qc")
@@ -42,11 +42,13 @@ def run(ctx: PipelineContext) -> None:
     # 1) duration
     ctx.progress(STAGE, 0.1, "checking duration")
     meta = probe(final)
-    if abs(meta["duration_s"] - plan["edited_duration"]) > 1.5:
+    planned_duration = float(plan["edited_duration"])
+    if abs(meta["duration_s"] - planned_duration) > 0.75:
         issues.append(QCIssue(
             severity="error", code="duration-mismatch",
             message=f"final video {meta['duration_s']:.1f}s vs plan "
-                    f"{plan['edited_duration']:.1f}s"))
+                    f"{planned_duration:.1f}s"))
+    issues += _stream_duration_check(final, planned_duration)
 
     # 2) loudness
     ctx.progress(STAGE, 0.25, "verifying loudness")
@@ -111,6 +113,73 @@ def _card_windows(plan: dict) -> list[tuple[float, float]]:
         windows.append((start - 0.3, start + dur + 0.3))
         shift += dur
     return windows
+
+
+def _stream_duration_check(final: Path,
+                           planned_duration: float) -> list[QCIssue]:
+    issues: list[QCIssue] = []
+    video_dur, audio_dur = _stream_durations(final)
+    if video_dur is None or audio_dur is None:
+        issues.append(QCIssue(
+            severity="error", code="stream-duration-unmeasured",
+            message="could not read both video and audio stream durations"))
+        return issues
+    delta = abs(video_dur - audio_dur)
+    if delta > 0.15:
+        issues.append(QCIssue(
+            severity="error", code="av-duration-mismatch",
+            message=f"video stream {video_dur:.3f}s vs audio stream "
+                    f"{audio_dur:.3f}s (delta {delta:.3f}s)"))
+    for kind, dur in (("video", video_dur), ("audio", audio_dur)):
+        if abs(dur - planned_duration) > 0.75:
+            issues.append(QCIssue(
+                severity="error", code=f"{kind}-duration-mismatch",
+                message=f"{kind} stream {dur:.3f}s vs render plan "
+                        f"{planned_duration:.3f}s"))
+    return issues
+
+
+def _stream_durations(final: Path) -> tuple[float | None, float | None]:
+    data = ffprobe_json(final)
+    video: float | None = None
+    audio: float | None = None
+    for stream in data.get("streams", []):
+        if stream.get("codec_type") == "video" and video is None:
+            if stream.get("disposition", {}).get("attached_pic", 0) == 1:
+                continue
+            video = _duration_from_stream(stream)
+        elif stream.get("codec_type") == "audio" and audio is None:
+            audio = _duration_from_stream(stream)
+    return video, audio
+
+
+def _duration_from_stream(stream: dict) -> float | None:
+    raw = stream.get("duration")
+    if raw not in (None, "N/A"):
+        try:
+            return float(raw)
+        except (TypeError, ValueError):
+            pass
+    duration_ts = stream.get("duration_ts")
+    time_base = stream.get("time_base")
+    if duration_ts not in (None, "N/A") and time_base:
+        try:
+            num, den = str(time_base).split("/")
+            return float(duration_ts) * float(num) / float(den)
+        except (TypeError, ValueError, ZeroDivisionError):
+            pass
+    tag_duration = stream.get("tags", {}).get("DURATION")
+    if tag_duration:
+        return _parse_ffprobe_duration(tag_duration)
+    return None
+
+
+def _parse_ffprobe_duration(raw: str) -> float | None:
+    try:
+        hours, minutes, seconds = raw.split(":")
+        return int(hours) * 3600 + int(minutes) * 60 + float(seconds)
+    except (AttributeError, ValueError):
+        return None
 
 
 def _blackframe_check(final: Path,

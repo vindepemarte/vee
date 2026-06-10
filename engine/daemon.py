@@ -19,7 +19,7 @@ from .progress import ProgressEvent, ProgressReporter
 from .runner import RunOutcome, compute_skips, run_project
 from .state import (TAG_DONE, TAG_FAILED, TAG_PROCESSING, TAG_REVIEW,
                     TAG_UNDONE, TAG_UNDONE_REVIEW, folder_tag,
-                    project_base_name)
+                    project_base_name, stage_done)
 
 log = logging.getLogger("vee.daemon")
 
@@ -95,7 +95,9 @@ class Watcher(threading.Thread):
             tag = folder_tag(p)
             if tag in (TAG_UNDONE, TAG_UNDONE_REVIEW):
                 out.append(p)
-            elif tag == TAG_REVIEW and (p / "work" / "plan_approved").exists():
+            elif tag == TAG_REVIEW and (
+                    (p / "work" / "plan_approved").exists()
+                    or not stage_done(p, "direct")):
                 out.append(p)
             elif tag == TAG_PROCESSING and self.state.current is None:
                 # orphaned by a crash — resume it

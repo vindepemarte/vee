@@ -14,7 +14,7 @@ from .progress import ProgressReporter
 from .state import (
     STAGE_ORDER, TAG_DONE, TAG_FAILED, TAG_PROCESSING, TAG_REVIEW,
     TAG_UNDONE, TAG_UNDONE_REVIEW, folder_tag, mark_stage, project_base_name,
-    retag, save_state,
+    retag, save_state, stage_done,
 )
 
 log = logging.getLogger("vee.runner")
@@ -63,13 +63,16 @@ def compute_skips(cfg: Config) -> set[str]:
 def run_project(root: Path, cfg: Config,
                 reporter: ProgressReporter | None = None) -> RunResult:
     tag = folder_tag(root)
-    review = cfg.review_gate or tag == TAG_UNDONE_REVIEW
+    review = cfg.review_gate or tag in (TAG_UNDONE_REVIEW, TAG_REVIEW)
 
     if tag in (TAG_UNDONE, TAG_UNDONE_REVIEW):
         root = retag(root, TAG_PROCESSING)
     elif tag == TAG_REVIEW:
-        # resuming a paused project — only proceed once approved
-        if not (root / "work" / PLAN_APPROVED_FLAG).exists():
+        approved = (root / "work" / PLAN_APPROVED_FLAG).exists()
+        # If direct already ran, _review means "paused, waiting approval".
+        # If direct has not run yet, the user pre-tagged the folder and wants
+        # a normal run that pauses after the edit plan.
+        if not approved and stage_done(root, "direct"):
             return RunResult(RunOutcome.PAUSED_FOR_REVIEW, root)
         root = retag(root, TAG_PROCESSING)
     elif tag in (TAG_DONE, TAG_FAILED):

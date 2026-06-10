@@ -1,7 +1,7 @@
 # Plan: fix the 5 production issues found on the first real video (video_1, 30 min)
 
-Status legend: ✅ = edit already applied to the code · ⬜ = still to do
-Last updated: 2026-06-10 ~18:45. The daemon is STOPPED (`pkill -f "vee daemon"`)
+Status: all implementation items below are marked ✅.
+Last updated: 2026-06-10 ~19:35. The daemon is STOPPED (`pkill -f "vee daemon"`)
 while these edits are in flight. Project `projects/video_1_done` holds the
 flawed output; its `work/` artifacts (transcript etc.) are reusable.
 
@@ -36,7 +36,7 @@ video stream 817.377s vs audio 817.405s vs planned 818.4s.
 - ✅ Card splice points snapped to the frame grid:
   `engine/render/timeline.py` (in `build_plan`, before `_split_at`) and
   shorts `_mini_edl` boundaries quantized in s09.
-- ⬜ QC: add a hard check that |video_stream − audio_stream| < 0.15s and
+- ✅ QC: add a hard check that |video_stream − audio_stream| < 0.15s and
   tighten plan-vs-actual duration tolerance 1.5s → 0.75s
   (`engine/pipeline/s10_qc.py`).
 
@@ -59,7 +59,7 @@ re-attempts, and abandoned thoughts slip through.
   ("cut from start of failed attempt to start of kept attempt").
   Sanitization: spans snapped to word starts, 1–90s length, total LLM-cut
   budget capped at 35% of duration. Runs only for videos > 90s.
-- ⬜ Optionally widen the fuzzy candidate window (i+1..i+3, threshold 65) in
+- ✅ Optionally widen the fuzzy candidate window (i+1..i+3, threshold 65) in
   `_repetition_candidates` — minor, the LLM pass is the main lever.
 
 ---
@@ -76,16 +76,16 @@ re-attempts, and abandoned thoughts slip through.
 - ✅ Rewrote `SYSTEM_PROMPT`: aim for ~1 supporting visual every 30–60s where
   content is concrete; chapter card every 2–5 min; slides as recaps after
   multi-step explanations; ALWAYS pick shorts for videos > 1 min.
-- ⬜ `_sanitize` in s06: handle `raw.slides` → `Insertion(kind="slide",
+- ✅ `_sanitize` in s06: handle `raw.slides` → `Insertion(kind="slide",
   template="slide", mode="fullscreen", duration_s=5.0,
   content={"title": ..., "bullets": "a\n b\n c" joined})`; raise caps:
   callouts ≤14, chapter cards ≤10, slides ≤8.
-- ⬜ Create `brandkit/templates/slide.html` (same style family as
+- ✅ Create `brandkit/templates/slide.html` (same style family as
   chapter-card: brand colors, GSAP staggered bullet reveal; placeholders
   {{TITLE}}, {{BULLETS_HTML}}, {{DURATION}}, colors/fonts like the others).
-- ⬜ In `engine/render/hyperframes.py` `_subs()`: build `{{BULLETS_HTML}}`
+- ✅ In `engine/render/hyperframes.py` `_subs()`: build `{{BULLETS_HTML}}`
   from `content["bullets"]` (newline-separated → `<li>…</li>`, html-escaped).
-- ⬜ Shorts insurance in `_sanitize`: if model returns no shorts and edited
+- ✅ Shorts insurance in `_sanitize`: if model returns no shorts and edited
   duration ≥ shorts.min_s, synthesize 1 pick from the longest keep run
   (fallback so shorts are never empty again).
 
@@ -96,7 +96,7 @@ re-attempts, and abandoned thoughts slip through.
 **Root cause.** SFX were model-optional; it emitted only 2 quiet whooshes.
 
 **Fix:**
-- ⬜ Engine-GUARANTEED sfx in `_sanitize` (s06): for every fullscreen
+- ✅ Engine-GUARANTEED sfx in `_sanitize` (s06): for every fullscreen
   insertion (title/chapter/slide/end card), auto-add a `whoosh` cue at the
   card's `t` unless the model already placed one within 0.5s. Default gain
   −10 dB (was −12) so transitions are clearly audible but under voice.
@@ -112,34 +112,32 @@ renamed the folder to `..._review`, which the watcher treats as
 "already paused, waiting for approval" and ignores (no plan_approved file).
 
 **Fix (make user intent win):**
-- ⬜ `engine/daemon.py` `Watcher._candidates`: a `_review`-tagged folder is a
+- ✅ `engine/daemon.py` `Watcher._candidates`: a `_review`-tagged folder is a
   pickup candidate when `work/plan_approved` exists (current behavior) OR
   when the `direct` stage is not yet done in `work/state.json` (user
   pre-tagged it → run WITH review gate).
-- ⬜ `engine/runner.py` `run_project`: for `tag == TAG_REVIEW` without
+- ✅ `engine/runner.py` `run_project`: for `tag == TAG_REVIEW` without
   approval: if `direct` not done → treat as review-requested fresh/resumed
   run (review=True, retag `_processing`, proceed; it will pause after
   `direct` and retag `_review`). Only stay paused when `direct` IS done.
-- ⬜ Update `docs/how-it-works.html` + README review-gate paragraphs to say
+- ✅ Update `docs/how-it-works.html` + README review-gate paragraphs to say
   both `_undone_review` and `_review` work.
 
 ---
 
-## Verification (must ALL pass before declaring fixed)
+## Verification status
 
-1. `pytest -q` (12 unit tests) and `pytest tests/test_e2e.py` (synthetic
-   fixture, asserts sync offset, cuts, durations).
-2. NEW sync assertion (add to e2e or run manually): final video/audio stream
-   durations within 0.05s of each other AND of `render_plan.json`
-   `edited_duration` (+ card lengths).
-3. Re-run video_1 with all fixes: reset `work/state.json` stages `cuts`
-   onward to "pending" (keeps the slow ingest/audio/transcribe artifacts),
-   rename folder to `video_1_undone_review`, restart daemon
-   (`.venv/bin/vee daemon`). Expect: pause at `_review` with richer
-   `edit_plan.md` (more visuals, slides, shorts ≥1, sfx at every card);
-   after approval: final video with zero drift (spot-check captions vs voice
-   at minute 2, 8, 13), audible whooshes at cards.
-4. Commit everything.
+1. ✅ `.venv/bin/python -m pytest -q` passed (22 tests, including the
+   synthetic fixture).
+2. ✅ `.venv/bin/python -m pytest tests/test_e2e.py` passed, including the
+   new assertion that final video/audio stream durations are within 0.05s of
+   each other and of `render_plan.json` `edited_duration`.
+3. Not run here: the real `projects/video_1_done` rerender. Resetting
+   `work/state.json` stages `cuts` onward and retagging that folder would
+   mutate the user's existing project output, so this should be done only when
+   explicitly requested.
+4. Not done here: commit. The working tree is left with the implementation,
+   docs, tests, and new slide template ready for review/commit.
 
 ## Context for whoever continues
 

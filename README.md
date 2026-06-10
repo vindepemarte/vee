@@ -82,7 +82,7 @@ vee doctor                  # environment check
 | `_undone` | queued — daemon picks it up when file sizes settle |
 | `_undone_review` | queued, but pause after the edit plan for approval |
 | `_processing` | currently running |
-| `_review` | waiting for your approval (dashboard button or `vee review`) |
+| `_review` | review-gated: queued before the edit plan, waiting for approval after it |
 | `_done` | finished — everything in `output/` |
 | `_failed` | failed — see `output/error_report.md`, fix, `vee resume` |
 

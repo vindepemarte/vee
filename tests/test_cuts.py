@@ -46,6 +46,19 @@ def test_repetition_candidates_found():
     assert span.start == 0 and span.end in (4.5, 6.5)
 
 
+def test_repetition_candidates_look_three_segments_ahead():
+    t = Transcript(duration_s=30, segments=[
+        TranscriptSegment(s=0, e=3, text="Set the deployment target to production."),
+        TranscriptSegment(s=3.2, e=4, text="Actually, pause for a second."),
+        TranscriptSegment(s=4.2, e=5, text="Open the settings panel first."),
+        TranscriptSegment(s=5.2, e=8, text="Set deployment target for production now."),
+    ])
+    cands = _repetition_candidates(t)
+    assert cands, "retake three segments later should produce a candidate"
+    assert cands[0]["span"].start == 0
+    assert cands[0]["span"].end == 5.2
+
+
 def test_merge_spans_keeps_disjoint():
     spans = [CutSpan(start=1, end=2, reason=CutReason.SILENCE),
              CutSpan(start=5, end=6, reason=CutReason.SILENCE)]

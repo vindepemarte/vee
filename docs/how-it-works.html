@@ -81,8 +81,10 @@ lands, what deserves a slide.</p>
   <b>The contract.</b> You drop a folder into <span class="tag">projects/</span>
   ending in <span class="tag">_undone</span> containing your screen recording
   (required) and, optionally, a camera video, a microphone track, and a
-  <span class="tag">notes.md</span> with anything you want emphasized. VEE
-  renames the folder as it works:
+  <span class="tag">notes.md</span> with anything you want emphasized. Use
+  <span class="tag">_undone_review</span> or <span class="tag">_review</span>
+  when you want to approve the edit plan before rendering. VEE renames the
+  folder as it works:
   <span class="tag">_processing</span> → <span class="tag">_done</span>
   (or <span class="tag">_review</span> if you asked to approve the plan first,
   <span class="tag">_failed</span> if something broke). Every step saves a
@@ -201,16 +203,17 @@ opening, places chapter cards at genuine section changes in your narration
 (which also become clickable YouTube chapters), and closes with an end card.
 Card text comes from what you actually said — not generic filler.</div>
 
-<div class="rule"><b>Callouts (text explanations).</b> When you state a
-genuinely key fact, command, or term, it can pin a small text pill over the
-footage for a few seconds. It's explicitly instructed that <i>less is more</i>:
-zero to six per video, only for things worth remembering. A clean video beats
-a cluttered one.</div>
+<div class="rule"><b>Supporting visuals.</b> When you state a genuinely key
+fact, command, term, number, or list, it can add a callout over the footage or
+a fullscreen slide with 2–5 animated bullets. It aims for one useful visual
+every 30–60 seconds when the narration has concrete material, with hard caps
+so the video stays clean.</div>
 
-<div class="rule"><b>Sound effects.</b> Subtle whooshes are allowed <b>only at
-chapter transitions</b> — never scattered randomly. They're mixed 12&nbsp;dB
-under your voice and ducked so they never compete with speech. (The SFX
-library itself is synthesized locally — whoosh, pop, click, riser.)</div>
+<div class="rule"><b>Sound effects.</b> Every fullscreen transition gets an
+engine-guaranteed whoosh unless the model already placed one there. They're
+mixed under your voice at a clear but restrained level and ducked so they never
+compete with speech. (The SFX library itself is synthesized locally — whoosh,
+pop, click, riser.)</div>
 
 <div class="rule"><b>Metadata.</b> It writes your YouTube title ("catchy but
 honest"), a 2–4 sentence description, tags, and picks 1–3 self-contained
@@ -222,10 +225,11 @@ get clamped, overlapping layouts repaired, unknown sound effects dropped,
 counts capped. The model proposes; the engine enforces.</p>
 
 <div class="note"><b>Review gate.</b> Name your folder
-<span class="tag">_undone_review</span> (or set it in config) and VEE pauses
-right here, writes a human-readable <span class="tag">edit_plan.md</span>, and
-waits. You approve in the dashboard (or tweak the plan first), and it resumes.
-By default the gate is off and it just proceeds.</div>
+<span class="tag">_undone_review</span> or <span class="tag">_review</span>
+(or set it in config) and VEE pauses right here, writes a human-readable
+<span class="tag">edit_plan.md</span>, and waits. You approve in the dashboard
+(or tweak the plan first), and it resumes. By default the gate is off and it
+just proceeds.</div>
 
 <h2 id="s7"><span class="n">7</span>Building the graphics
   <span class="pill det-pill">deterministic</span></h2>
@@ -265,13 +269,14 @@ ready for TikTok, Reels, Shorts.</p>
 
 <h2 id="s10"><span class="n">10</span>Quality control
   <span class="pill ai-pill">AI-assisted</span></h2>
-<p>Before declaring victory, VEE inspects its own work: is the final duration
-exactly what the plan predicted? Is loudness within 1.5&nbsp;dB of target? Did
-any cut land mid-word? Any unexpected black frames (it knows your dark brand
-cards are intentional)? Then Gemma's vision takes spot-check snapshots of the
-finished video looking for rendering defects — garbled text, broken overlays.
-Problems are written to <span class="tag">qc_report.md</span>; hard errors can
-trigger an automatic re-render.</p>
+<p>Before declaring victory, VEE inspects its own work: does the final duration
+match the render plan, and do the video and audio streams end together? Is
+loudness within 1.5&nbsp;dB of target? Did any cut land mid-word? Any
+unexpected black frames (it knows your dark brand cards are intentional)? Then
+Gemma's vision takes spot-check snapshots of the finished video looking for
+rendering defects — garbled text, broken overlays. Problems are written to
+<span class="tag">qc_report.md</span>; hard errors can trigger an automatic
+re-render.</p>
 
 <h2 id="s11"><span class="n">11</span>The paperwork
   <span class="pill det-pill">deterministic</span></h2>

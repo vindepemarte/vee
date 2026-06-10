@@ -28,7 +28,7 @@ FILLER_RE = re.compile(r"^(u+m+|u+h+|e+r+m*|h+m+)[.,!?]*$", re.I)
 RETAKE_MARKERS = re.compile(
     r"\b(let me (redo|try) that|wait,? (no|wrong)|scratch that|"
     r"sorry,? (let me|i)|start (over|again)|one more time)\b", re.I)
-SIMILARITY_THRESHOLD = 70
+SIMILARITY_THRESHOLD = 65
 
 
 # ------------------------------------------------------------------ LLM schema
@@ -148,10 +148,8 @@ def _repetition_candidates(t: Transcript) -> list[dict]:
     segs = t.segments
     for i in range(len(segs) - 1):
         a = segs[i]
-        # compare against the next two segments (retakes can skip a beat)
-        for j in (i + 1, i + 2):
-            if j >= len(segs):
-                break
+        # compare against the next three segments (retakes can skip a beat)
+        for j in range(i + 1, min(i + 4, len(segs))):
             b = segs[j]
             score = fuzz.token_set_ratio(a.text.lower(), b.text.lower())
             prefix = fuzz.partial_ratio(a.text.lower()[:60], b.text.lower()[:60])

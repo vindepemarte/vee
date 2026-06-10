@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1920, height=1080" />
+    <script src="vendor/gsap.min.js"></script>
+    <style>
+      * { margin: 0; padding: 0; box-sizing: border-box; }
+      html, body { width: 1920px; height: 1080px; overflow: hidden;
+                   background: {{BG}}; }
+      body { font-family: "{{FONT_HEADING}}", "Helvetica Neue", sans-serif; }
+      .stage { position: absolute; inset: 0; display: grid;
+               grid-template-columns: 140px 1fr 140px;
+               grid-template-rows: 1fr; align-items: center; }
+      .rail { width: 10px; height: 620px; border-radius: 6px;
+              justify-self: end;
+              background: linear-gradient(180deg, {{PRIMARY}}, {{ACCENT}}); }
+      .content { padding-left: 80px; max-width: 1420px; }
+      .kicker { color: {{ACCENT}}; font-size: 32px; font-weight: 700;
+                text-transform: uppercase; margin-bottom: 28px; }
+      .title { color: {{TEXT}}; font-size: 78px; font-weight: 800;
+               line-height: 1.08; max-width: 1320px; margin-bottom: 44px; }
+      .bullets { list-style: none; display: flex; flex-direction: column;
+                 gap: 22px; max-width: 1260px; }
+      .bullets li { position: relative; color: {{TEXT}}; font-size: 42px;
+                    line-height: 1.28; font-weight: 600;
+                    padding: 24px 34px 24px 76px;
+                    background: {{SURFACE}}E8;
+                    border: 1px solid {{PRIMARY}}55;
+                    border-radius: 18px; }
+      .bullets li::before { content: ""; position: absolute; left: 32px;
+                            top: 42px; width: 18px; height: 18px;
+                            border-radius: 50%; background: {{ACCENT}}; }
+      .channel { position: absolute; right: 82px; bottom: 64px;
+                 color: {{MUTED}}; font-size: 28px; font-weight: 700;
+                 text-transform: uppercase; }
+      .logo { position: absolute; right: 82px; top: 64px;
+              max-height: 78px; max-width: 300px; }
+    </style>
+  </head>
+  <body>
+    <div id="root" data-composition-id="main" data-start="0"
+         data-duration="{{DURATION}}" data-width="1920" data-height="1080">
+      {{LOGO_TAG}}
+      <div class="stage">
+        <div class="rail" id="rail"></div>
+        <div class="content">
+          <div class="kicker" id="kicker">Recap</div>
+          <div class="title" id="title">{{TITLE}}</div>
+          <ul class="bullets" id="bullets">{{BULLETS_HTML}}</ul>
+        </div>
+      </div>
+      <div class="channel" id="channel">{{CHANNEL}}</div>
+    </div>
+    <script>
+      window.__timelines = window.__timelines || {};
+      const D = {{DURATION}};
+      const tl = gsap.timeline({ paused: true });
+      tl.from("#rail", { scaleY: 0, transformOrigin: "top", duration: 0.55, ease: "power2.out" }, 0)
+        .from("#kicker", { opacity: 0, x: -36, duration: 0.35, ease: "power3.out" }, 0.12)
+        .from("#title", { opacity: 0, x: -52, duration: 0.55, ease: "power3.out" }, 0.25)
+        .from("#bullets li", { opacity: 0, y: 34, stagger: 0.16, duration: 0.48, ease: "power3.out" }, 0.55)
+        .from("#channel", { opacity: 0, duration: 0.45 }, 0.85)
+        .to("#root", { opacity: 0, duration: 0.45, ease: "power2.in" }, D - 0.45);
+      window.__timelines["main"] = tl;
+    </script>
+  </body>
+</html>
