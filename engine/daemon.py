@@ -149,11 +149,22 @@ class Watcher(threading.Thread):
 
 
 def main() -> None:
+    import socket
+
     import uvicorn
 
     from .web.app import create_app
 
     cfg = Config.load()
+    # refuse to start twice: two daemons would double-process projects
+    probe = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        probe.bind((cfg.web.host, cfg.web.port))
+        probe.close()
+    except OSError:
+        print(f"vee daemon already running (dashboard busy on "
+              f"http://{cfg.web.host}:{cfg.web.port}) — not starting a second one.")
+        return
     state = DaemonState(cfg=cfg)
     Watcher(state).start()
 

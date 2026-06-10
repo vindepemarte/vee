@@ -15,7 +15,7 @@ fonts:
   mono: "Menlo"
 
 # Optional absolute path to a logo PNG shown on title/end cards.
-logo: null
+logo: /ia-logo-light.png
 
 captions:
   font: "Helvetica Neue"

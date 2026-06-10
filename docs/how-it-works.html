@@ -1,0 +1,321 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>How VEE works — the full story</title>
+<style>
+  :root {
+    --bg:#0d0d12; --surface:#16161d; --surface2:#1e1e27; --border:#2a2a36;
+    --primary:#7c5cff; --accent:#00d4aa; --text:#f2f2f5; --muted:#8e8e9a;
+    --warn:#ffb24d;
+  }
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body { background:var(--bg); color:var(--text);
+         font:16px/1.65 -apple-system,"Helvetica Neue",sans-serif; }
+  .wrap { max-width:880px; margin:0 auto; padding:48px 24px 120px; }
+  h1 { font-size:42px; font-weight:800; letter-spacing:-1px; line-height:1.15; }
+  h1 b { background:linear-gradient(90deg,var(--primary),var(--accent));
+         -webkit-background-clip:text; background-clip:text; color:transparent; }
+  .lead { color:var(--muted); font-size:19px; margin:18px 0 8px; }
+  h2 { font-size:26px; font-weight:800; margin:64px 0 14px; letter-spacing:-.5px; }
+  h2 .n { display:inline-flex; width:34px; height:34px; border-radius:10px;
+          background:linear-gradient(135deg,var(--primary),var(--accent));
+          color:#fff; font-size:17px; align-items:center; justify-content:center;
+          margin-right:12px; vertical-align:-4px; }
+  p { margin:12px 0; }
+  .muted { color:var(--muted); }
+  .card { background:var(--surface); border:1px solid var(--border);
+          border-radius:16px; padding:22px 26px; margin:18px 0; }
+  .flow { display:flex; flex-wrap:wrap; gap:8px; margin:26px 0; }
+  .flow span { background:var(--surface2); border:1px solid var(--border);
+               padding:8px 14px; border-radius:99px; font-size:13.5px;
+               font-weight:600; }
+  .flow span.ai { border-color:var(--primary); color:#c9b8ff; }
+  .flow i { color:var(--muted); align-self:center; font-style:normal; }
+  .tag { font-family:Menlo,monospace; background:var(--surface2);
+         border:1px solid var(--border); border-radius:7px; padding:2px 8px;
+         font-size:13.5px; color:var(--accent); white-space:nowrap; }
+  .rule { border-left:4px solid var(--primary); padding:10px 18px;
+          background:var(--surface); border-radius:0 12px 12px 0; margin:14px 0; }
+  .rule b:first-child { color:#c9b8ff; }
+  ul { margin:10px 0 10px 22px; }
+  li { margin:7px 0; }
+  table { width:100%; border-collapse:collapse; margin:14px 0; font-size:14.5px; }
+  th, td { text-align:left; padding:9px 12px; border-bottom:1px solid var(--border); }
+  th { color:var(--muted); font-size:12.5px; text-transform:uppercase;
+       letter-spacing:1px; }
+  .pill { font-size:11.5px; font-weight:700; letter-spacing:.6px; padding:3px 10px;
+          border-radius:99px; text-transform:uppercase; }
+  .ai-pill { background:#241b4d; color:#b3a1ff; }
+  .det-pill { background:#0f2e26; color:var(--accent); }
+  .note { background:#1d1830; border:1px solid #3a2f63; border-radius:12px;
+          padding:14px 20px; margin:16px 0; font-size:15px; }
+  .note b { color:#c9b8ff; }
+  .toc { display:grid; grid-template-columns:1fr 1fr; gap:6px 24px; margin:20px 0; }
+  .toc a { color:var(--muted); text-decoration:none; font-size:14.5px; }
+  .toc a:hover { color:var(--accent); }
+  hr { border:none; border-top:1px solid var(--border); margin:50px 0; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<h1>How <b>VEE</b> turns your raw recording<br>into a finished video</h1>
+<p class="lead">No editing, no cloud, no subscriptions. Everything below runs on
+your Mac: two AI models, a sound chain, and a renderer — choreographed through
+eleven steps. This page explains each one and, more importantly, <i>how the AI
+decides things</i>: when your camera goes fullscreen, where a sound effect
+lands, what deserves a slide.</p>
+
+<div class="flow">
+  <span>Sync</span><i>→</i><span>Voice polish</span><i>→</i>
+  <span>Transcribe</span><i>→</i><span class="ai">Cut mistakes</span><i>→</i>
+  <span class="ai">Read the screen</span><i>→</i><span class="ai">Direct</span><i>→</i>
+  <span>Make graphics</span><i>→</i><span>Render</span><i>→</i>
+  <span class="ai">Shorts</span><i>→</i><span class="ai">Quality check</span><i>→</i>
+  <span>Deliver</span>
+</div>
+
+<div class="card">
+  <b>The contract.</b> You drop a folder into <span class="tag">projects/</span>
+  ending in <span class="tag">_undone</span> containing your screen recording
+  (required) and, optionally, a camera video, a microphone track, and a
+  <span class="tag">notes.md</span> with anything you want emphasized. VEE
+  renames the folder as it works:
+  <span class="tag">_processing</span> → <span class="tag">_done</span>
+  (or <span class="tag">_review</span> if you asked to approve the plan first,
+  <span class="tag">_failed</span> if something broke). Every step saves a
+  checkpoint — if anything is interrupted, it <b>continues where it left off,
+  never from zero</b>.
+</div>
+
+<div class="toc">
+  <a href="#s1">1 · Understanding your footage</a>
+  <a href="#s2">2 · Making your voice sound pro</a>
+  <a href="#s3">3 · Writing down every word</a>
+  <a href="#s4">4 · Cutting silences &amp; retakes</a>
+  <a href="#s5">5 · Reading what's on screen</a>
+  <a href="#s6">6 · The director (the interesting part)</a>
+  <a href="#s7">7 · Building the graphics</a>
+  <a href="#s8">8 · Rendering the YouTube master</a>
+  <a href="#s9">9 · Vertical shorts</a>
+  <a href="#s10">10 · Quality control</a>
+  <a href="#s11">11 · The paperwork</a>
+</div>
+
+<h2 id="s1"><span class="n">1</span>Understanding your footage
+  <span class="pill det-pill">deterministic</span></h2>
+<p>VEE figures out which file is the screen, which is the camera, and which is
+the voice — by filename first (<span class="tag">screen.mp4</span>,
+<span class="tag">camera.mov</span>…), by resolution and shape if you named
+them something else.</p>
+<p>Then the critical trick: <b>audio fingerprint sync</b>. You probably hit
+record on your screen, camera and mic at slightly different moments. VEE
+extracts the audio of each track, computes its loudness "fingerprint" 100
+times a second, and slides the fingerprints against each other until they lock
+(mathematical cross-correlation). That gives the exact offset between every
+track — typically accurate to about a hundredth of a second. From here on,
+<b>every cut is applied to screen and camera together</b>, using those offsets,
+so they can never drift apart.</p>
+<p class="muted">No camera? Fine — every camera-dependent step quietly adapts
+to screen-only. No mic file? It uses the screen recording's audio as the
+master voice.</p>
+
+<h2 id="s2"><span class="n">2</span>Making your voice sound pro
+  <span class="pill det-pill">deterministic</span></h2>
+<p>Your master voice track goes through a four-stage studio chain:</p>
+<ul>
+  <li><b>Denoise</b> — a neural network (DeepFilterNet) strips room hiss,
+      fans, keyboard rumble.</li>
+  <li><b>Body</b> — a high-pass filter removes sub-bass mud, then gentle EQ
+      boosts at 180&nbsp;Hz (warmth), 3&nbsp;kHz (presence) and 10&nbsp;kHz
+      (air) — the "full voice" sound.</li>
+  <li><b>Compression</b> — quiet words come up, loud moments come down, so
+      everything sits at an even, confident level.</li>
+  <li><b>Loudness</b> — normalized to −14&nbsp;LUFS, the level YouTube itself
+      targets, so your video isn't quieter than everyone else's. (This is
+      re-measured <i>after</i> cutting, because removing silence makes a video
+      effectively louder.)</li>
+</ul>
+
+<h2 id="s3"><span class="n">3</span>Writing down every word
+  <span class="pill det-pill">deterministic</span></h2>
+<p>WhisperX (a tuned version of OpenAI's Whisper, running locally) transcribes
+the enhanced voice, then a second alignment model pins <b>every single word to
+its exact start and end time</b>. This word-level map is the backbone of
+everything that follows: cuts land between words, captions appear exactly when
+words are spoken, and the AI director reasons over text with timestamps
+instead of staring at thousands of video frames.</p>
+
+<h2 id="s4"><span class="n">4</span>Cutting silences &amp; retakes
+  <span class="pill ai-pill">AI-assisted</span></h2>
+<p>Three kinds of cuts, found three different ways:</p>
+<ul>
+  <li><b>Silences</b> — pure math: any gap between words longer than 0.6s is
+      cut, always keeping 0.15s of breathing room on each side so cuts feel
+      natural, never clipped.</li>
+  <li><b>Filler words</b> — isolated "um", "uh", "erm" get removed.</li>
+  <li><b>Retakes &amp; false starts</b> — text similarity finds places where
+      you said nearly the same sentence twice, or said "wait, let me redo
+      that". These candidates go to <b>Gemma 4</b> (the local AI), which reads
+      them in context and rules: <i>cut</i> (a real retake — keep the later,
+      better take) or <i>keep</i> (you repeated yourself on purpose, for
+      emphasis or teaching). It defaults to cutting clear retakes.</li>
+</ul>
+<p>The result is the <b>Edit Decision List</b> — the exact list of moments
+that survive. A safety check guarantees no cut ever lands in the middle of a
+word.</p>
+
+<h2 id="s5"><span class="n">5</span>Reading what's on screen
+  <span class="pill ai-pill">AI vision</span></h2>
+<p>VEE detects visual scene changes in your screen recording (window switches,
+app changes), grabs one snapshot per scene, and shows each to Gemma 4's vision
+side. Every scene gets a label — <span class="tag">code-editor</span>,
+<span class="tag">terminal</span>, <span class="tag">browser</span>,
+<span class="tag">slides</span>, <span class="tag">talking-only</span>… — plus
+a one-line description of what's concretely visible. So the director doesn't
+just know what you <i>said</i>; it knows what you were <i>showing</i> while
+you said it.</p>
+
+<h2 id="s6"><span class="n">6</span>The director
+  <span class="pill ai-pill">the AI brain</span></h2>
+<p>This is the step where taste happens. Gemma 4 receives one big briefing:
+the full edited transcript with timestamps, the scene labels, your
+<span class="tag">notes.md</span> if present, and a <b>fixed catalog of
+brand templates</b> it's allowed to use. Then it acts as the creative director
+of your channel. Crucially, it can't invent designs — <b>it fills text slots
+in your brand kit's templates</b>. That's a deliberate constraint: it keeps
+every video on-brand and stops a local model from producing visual chaos.</p>
+
+<div class="rule"><b>Camera layout reasoning.</b> The rules it follows:
+camera <b>fullscreen</b> only for the intro greeting, the outro, and moments
+where you talk without meaningful screen content. Camera as a <b>small square
+bubble</b> during demos and explanations (the default). Camera <b>hidden</b>
+when the screen needs full attention — dense code, small text. It must change
+layouts at natural content boundaries, never mid-sentence, never more than
+about once every 20–40 seconds, so the video breathes instead of flickering.</div>
+
+<div class="rule"><b>Cards &amp; chapters.</b> It writes a title card for the
+opening, places chapter cards at genuine section changes in your narration
+(which also become clickable YouTube chapters), and closes with an end card.
+Card text comes from what you actually said — not generic filler.</div>
+
+<div class="rule"><b>Callouts (text explanations).</b> When you state a
+genuinely key fact, command, or term, it can pin a small text pill over the
+footage for a few seconds. It's explicitly instructed that <i>less is more</i>:
+zero to six per video, only for things worth remembering. A clean video beats
+a cluttered one.</div>
+
+<div class="rule"><b>Sound effects.</b> Subtle whooshes are allowed <b>only at
+chapter transitions</b> — never scattered randomly. They're mixed 12&nbsp;dB
+under your voice and ducked so they never compete with speech. (The SFX
+library itself is synthesized locally — whoosh, pop, click, riser.)</div>
+
+<div class="rule"><b>Metadata.</b> It writes your YouTube title ("catchy but
+honest"), a 2–4 sentence description, tags, and picks 1–3 self-contained
+highlight spans for shorts — each needs a hook and a payoff that work without
+context.</div>
+
+<p>Everything the model returns passes through hard validation: timestamps
+get clamped, overlapping layouts repaired, unknown sound effects dropped,
+counts capped. The model proposes; the engine enforces.</p>
+
+<div class="note"><b>Review gate.</b> Name your folder
+<span class="tag">_undone_review</span> (or set it in config) and VEE pauses
+right here, writes a human-readable <span class="tag">edit_plan.md</span>, and
+waits. You approve in the dashboard (or tweak the plan first), and it resumes.
+By default the gate is off and it just proceeds.</div>
+
+<h2 id="s7"><span class="n">7</span>Building the graphics
+  <span class="pill det-pill">deterministic</span></h2>
+<p>Every card and callout the director ordered is now actually produced. Your
+brand kit (<span class="tag">brandkit/brand.yaml</span> — colors, fonts,
+channel name) is injected into HTML templates, and HyperFrames renders each
+one in a headless Chrome with GSAP animations — fade-ups, sliding accent bars,
+springy buttons — into real video files. Callouts are rendered <b>with a
+transparent background</b> (ProRes alpha), so they float over your footage
+like a motion-graphics layer. Same input, same pixels, every time.</p>
+
+<h2 id="s8"><span class="n">8</span>Rendering the YouTube master
+  <span class="pill det-pill">deterministic</span></h2>
+<p>The assembler merges the cut list and the director's plan into one
+timeline, then renders it segment by segment (which is what makes every cut
+frame-accurate), using your Mac's hardware encoder:</p>
+<ul>
+  <li>screen scaled onto a 1080p canvas; camera cropped to a square with
+      rounded corners and placed in its corner — or swapped fullscreen, per
+      the layout plan;</li>
+  <li>fullscreen cards spliced between footage; transparent callouts
+      composited on top at their exact moments;</li>
+  <li>captions burned in — styled from your brand kit, grouped a few words at
+      a time, timed word-accurately, never overlapping;</li>
+  <li>voice + sound effects mixed, then the whole edited soundtrack
+      re-normalized to −14&nbsp;LUFS.</li>
+</ul>
+
+<h2 id="s9"><span class="n">9</span>Vertical shorts
+  <span class="pill ai-pill">AI-picked</span></h2>
+<p>Each highlight span the director picked is re-rendered at 1080×1920: your
+camera as a big square on top with the screen below — or, with no camera, the
+screen centered over a blurred, darkened copy of itself. Captions get bigger
+and punchier (max 4 words at a time), and the hook line the AI wrote appears
+at the top for the first three seconds. Same cuts, same enhanced voice —
+ready for TikTok, Reels, Shorts.</p>
+
+<h2 id="s10"><span class="n">10</span>Quality control
+  <span class="pill ai-pill">AI-assisted</span></h2>
+<p>Before declaring victory, VEE inspects its own work: is the final duration
+exactly what the plan predicted? Is loudness within 1.5&nbsp;dB of target? Did
+any cut land mid-word? Any unexpected black frames (it knows your dark brand
+cards are intentional)? Then Gemma's vision takes spot-check snapshots of the
+finished video looking for rendering defects — garbled text, broken overlays.
+Problems are written to <span class="tag">qc_report.md</span>; hard errors can
+trigger an automatic re-render.</p>
+
+<h2 id="s11"><span class="n">11</span>The paperwork
+  <span class="pill det-pill">deterministic</span></h2>
+<p>Finally, the folder flips to <span class="tag">_done</span> with everything
+publish-ready inside <span class="tag">output/</span>:</p>
+<table>
+  <tr><th>file</th><th>what it is</th></tr>
+  <tr><td><span class="tag">final_youtube.mp4</span></td>
+      <td>the finished 16:9 video</td></tr>
+  <tr><td><span class="tag">shorts/clip_01.mp4…</span></td>
+      <td>vertical clips for TikTok / Reels / Shorts</td></tr>
+  <tr><td><span class="tag">edited_transcribed_video.md</span></td>
+      <td>the full transcript with <i>new</i> timestamps, chapters, layout
+          changes, every removed segment with its reason, every inserted
+          visual</td></tr>
+  <tr><td><span class="tag">metadata.md</span></td>
+      <td>title, description, tags, chapter list — paste straight into
+          YouTube</td></tr>
+  <tr><td><span class="tag">edit_plan.md</span></td>
+      <td>the director's decisions, human-readable</td></tr>
+  <tr><td><span class="tag">qc_report.md</span></td>
+      <td>the self-inspection results</td></tr>
+</table>
+
+<hr>
+
+<h2>Pause, resume, and trust</h2>
+<p><b>Can I stop it? Does a crash ruin everything?</b> No. Each of the eleven
+steps saves its result before the next begins. Quit the daemon, lose power,
+hit a bug — when the daemon comes back, it sees the half-finished folder and
+continues from the last completed step. <span class="tag">vee resume
+&lt;folder&gt;</span> does the same from the terminal. The only work ever lost
+is the step that was mid-flight.</p>
+<p><b>The ETA</b> is learned: VEE remembers how fast <i>your</i> machine
+performs each step per minute of footage and predicts the rest of the run from
+that, blended with live throughput. The first real video calibrates it; after
+that it's accurate from the start.</p>
+<p><b>Privacy:</b> your footage never leaves the machine. Transcription,
+vision, direction, rendering — all local. Library telemetry is disabled, the
+animation runtime is bundled offline, even the sound effects are synthesized
+on your Mac.</p>
+
+<p class="muted" style="margin-top:40px">VEE · local AI video production ·
+dashboard at <span class="tag">localhost:8765</span></p>
+</div>
+</body>
+</html>

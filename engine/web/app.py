@@ -35,6 +35,10 @@ def create_app(state) -> FastAPI:
     def index() -> str:
         return UI_FILE.read_text()
 
+    @app.get("/how", response_class=HTMLResponse)
+    def how_it_works() -> str:
+        return (ENGINE_ROOT / "docs" / "how-it-works.html").read_text()
+
     # ------------------------------------------------------------ status
     @app.get("/api/status")
     def status() -> dict:

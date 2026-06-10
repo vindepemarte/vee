@@ -24,12 +24,15 @@
       .channel { position: absolute; bottom: 70px; left: 0; right: 0;
                  text-align: center; color: {{MUTED}}; font-size: 30px;
                  font-weight: 600; letter-spacing: 4px; text-transform: uppercase; }
+      .logo { position: absolute; top: 70px; left: 50%; transform: translateX(-50%);
+              max-height: 90px; max-width: 320px; }
     </style>
   </head>
   <body>
     <div id="root" data-composition-id="main" data-start="0"
          data-duration="{{DURATION}}" data-width="1920" data-height="1080">
       <div class="glow"></div>
+      {{LOGO_TAG}}
       <div class="stage">
         <div class="title" id="title">{{TITLE}}</div>
         <div class="subtitle" id="subtitle">{{SUBTITLE}}</div>

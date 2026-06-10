@@ -26,9 +26,29 @@ class AssetRenderError(RuntimeError):
     pass
 
 
+def resolve_logo(brand: dict) -> Path | None:
+    """Find the brand logo: absolute path, brandkit/, or project root."""
+    raw = brand.get("logo")
+    if not raw:
+        return None
+    from ..config import ENGINE_ROOT
+    name = Path(str(raw)).name
+    for cand in (Path(str(raw)).expanduser(),
+                 Path(__file__).resolve().parents[2] / "brandkit" / name,
+                 ENGINE_ROOT / name):
+        if cand.is_file():
+            return cand
+    log.warning("brand logo %r not found — cards render without it", raw)
+    return None
+
+
 def _subs(brand: dict, content: dict[str, str], duration: float) -> dict[str, str]:
     c = brand["colors"]
+    logo = resolve_logo(brand)
+    logo_tag = (f'<img class="logo" src="logo{logo.suffix}" alt="" />'
+                if logo else "")
     return {
+        "{{LOGO_TAG}}": logo_tag,
         "{{BG}}": c["background"], "{{SURFACE}}": c["surface"],
         "{{PRIMARY}}": c["primary"], "{{ACCENT}}": c["accent"],
         "{{TEXT}}": c["text"], "{{MUTED}}": c["muted"],
@@ -75,6 +95,9 @@ def _render_hyperframes(html_text: str, duration: float, out: Path, *,
         proj = Path(td)
         (proj / "index.html").write_text(html_text)
         shutil.copytree(template_dir() / "vendor", proj / "vendor")
+        logo = resolve_logo(load_brand())
+        if logo:
+            shutil.copy(logo, proj / f"logo{logo.suffix}")
         target = out.with_suffix(".mov") if alpha else out.with_suffix(".mp4")
         cmd = ["npx", "--yes", "hyperframes", "render", str(proj),
                "-o", str(target), "--fps", "30", "--quality", "standard",
