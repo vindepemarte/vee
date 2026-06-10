@@ -107,6 +107,34 @@ All timestamps refer to the edited video timeline you are shown.
 Be conservative: a clean video beats a cluttered one."""
 
 
+import contextlib
+import math
+import threading
+import time
+
+
+@contextlib.contextmanager
+def _llm_ticker(ctx: PipelineContext, lo: float, hi: float, msg: str,
+                tau_s: float = 90.0):
+    """Creep stage progress toward `hi` while a long LLM call runs, so the
+    dashboard bar and ETA keep moving instead of freezing."""
+    stop = threading.Event()
+    start = time.time()
+
+    def tick() -> None:
+        while not stop.wait(4.0):
+            frac = lo + (hi - lo) * (1 - math.exp(-(time.time() - start) / tau_s))
+            ctx.progress(STAGE, frac, msg)
+
+    t = threading.Thread(target=tick, daemon=True)
+    t.start()
+    try:
+        yield
+    finally:
+        stop.set()
+        t.join(timeout=1)
+
+
 def run(ctx: PipelineContext) -> None:
     t, edl = ctx.transcript, ctx.edl
     edited_dur = edl.edited_duration_s
@@ -117,9 +145,10 @@ def run(ctx: PipelineContext) -> None:
 
     ctx.progress(STAGE, 0.2, "AI directing the edit")
     client = OllamaClient(ctx.cfg.ollama)
-    raw = client.structured(
-        LLMDirection, system=SYSTEM_PROMPT, user=brief,
-        think=ctx.cfg.direction.think, temperature=0.4, num_ctx=32768)
+    with _llm_ticker(ctx, 0.2, 0.75, "AI directing the edit"):
+        raw = client.structured(
+            LLMDirection, system=SYSTEM_PROMPT, user=brief,
+            think=ctx.cfg.direction.think, temperature=0.4, num_ctx=32768)
     client.unload()
 
     ctx.progress(STAGE, 0.8, "validating direction")

@@ -24,8 +24,23 @@ def run_doctor(console: Console) -> int:
 
     console.print("[bold]vee doctor[/]\n")
 
-    check("ffmpeg", shutil.which("ffmpeg") is not None, "brew install ffmpeg")
-    check("ffprobe", shutil.which("ffprobe") is not None, "brew install ffmpeg")
+    from .media import FFMPEG, FFPROBE
+    ff_ok = shutil.which(FFMPEG) is not None or Path(FFMPEG).exists()
+    check(f"ffmpeg ({FFMPEG})", ff_ok,
+          "install a full build to ~/.vee/bin (see README)")
+    check(f"ffprobe ({FFPROBE})",
+          shutil.which(FFPROBE) is not None or Path(FFPROBE).exists(),
+          "install a full build to ~/.vee/bin (see README)")
+    if ff_ok:
+        try:
+            out = subprocess.run([FFMPEG, "-hide_banner", "-filters"],
+                                 capture_output=True, text=True, timeout=15)
+            has_ass = any(line.split()[1:2] == ["ass"]
+                          for line in out.stdout.splitlines())
+            check("ffmpeg libass (caption burning)", has_ass,
+                  "brew ffmpeg lacks libass — use the ~/.vee/bin full build")
+        except Exception:
+            check("ffmpeg libass (caption burning)", False)
 
     # ollama + model
     try:
@@ -59,7 +74,8 @@ def run_doctor(console: Console) -> int:
 
     # videotoolbox encoder
     try:
-        out = subprocess.run(["ffmpeg", "-hide_banner", "-encoders"],
+        from .media import FFMPEG as _ff
+        out = subprocess.run([_ff, "-hide_banner", "-encoders"],
                              capture_output=True, text=True, timeout=15)
         check("h264_videotoolbox", "h264_videotoolbox" in out.stdout,
               "hardware encoder missing — set render.encoder: libx264")

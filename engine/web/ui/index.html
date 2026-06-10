@@ -1,0 +1,290 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>vee — video editing engine</title>
+<style>
+  :root {
+    --bg:#0d0d12; --surface:#16161d; --surface2:#1e1e27; --border:#2a2a36;
+    --primary:#7c5cff; --accent:#00d4aa; --text:#f2f2f5; --muted:#8e8e9a;
+    --err:#ff5d6c; --warn:#ffb24d;
+  }
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body { background:var(--bg); color:var(--text);
+         font:15px/1.5 -apple-system,"Helvetica Neue",sans-serif; }
+  header { display:flex; align-items:center; gap:14px; padding:18px 28px;
+           border-bottom:1px solid var(--border); position:sticky; top:0;
+           background:#0d0d12ee; backdrop-filter:blur(8px); z-index:5; }
+  header h1 { font-size:18px; font-weight:800; letter-spacing:.5px; }
+  header h1 b { color:var(--primary); }
+  .dot { width:10px; height:10px; border-radius:50%; background:var(--muted); }
+  .dot.live { background:var(--accent); box-shadow:0 0 10px var(--accent); }
+  nav { margin-left:auto; display:flex; gap:6px; }
+  nav button { background:none; border:1px solid transparent; color:var(--muted);
+               padding:7px 14px; border-radius:9px; cursor:pointer; font-size:14px; }
+  nav button.on { color:var(--text); background:var(--surface2);
+                  border-color:var(--border); }
+  main { max-width:1060px; margin:0 auto; padding:26px 22px 80px; }
+  .card { background:var(--surface); border:1px solid var(--border);
+          border-radius:16px; padding:22px; margin-bottom:18px; }
+  /* ---- active job: the big progress display ---- */
+  #active .stage { font-size:24px; font-weight:800; margin-bottom:4px; }
+  #active .msg { color:var(--muted); font-size:13px; min-height:18px; }
+  .barwrap { background:var(--surface2); border-radius:12px; height:26px;
+             overflow:hidden; margin:14px 0 8px; position:relative; }
+  .bar { height:100%; width:0%;
+         background:linear-gradient(90deg,var(--primary),var(--accent));
+         transition:width .6s ease; border-radius:12px; }
+  .bar.indet { width:30% !important; animation:slide 1.4s ease-in-out infinite; }
+  @keyframes slide { 0%{margin-left:-30%} 100%{margin-left:100%} }
+  .barmeta { display:flex; justify-content:space-between; color:var(--muted);
+             font-size:13px; }
+  .barmeta b { color:var(--text); font-size:15px; }
+  .eta { color:var(--accent); font-weight:700; }
+  /* ---- project list ---- */
+  .proj { display:flex; align-items:center; gap:14px; padding:13px 16px;
+          border:1px solid var(--border); border-radius:12px; margin-bottom:10px;
+          background:var(--surface); cursor:pointer; }
+  .proj:hover { border-color:var(--primary); }
+  .tag { font-size:11px; font-weight:700; letter-spacing:.8px; padding:4px 10px;
+         border-radius:99px; text-transform:uppercase; }
+  .t_done { background:#0f2e26; color:var(--accent); }
+  .t_processing { background:#241b4d; color:#b3a1ff; }
+  .t_undone, .t_undone_review { background:#2b2b35; color:var(--muted); }
+  .t_review { background:#3a2c12; color:var(--warn); }
+  .t_failed { background:#3a1519; color:var(--err); }
+  .miniwrap { flex:1; height:7px; background:var(--surface2); border-radius:5px;
+              overflow:hidden; }
+  .mini { height:100%; background:linear-gradient(90deg,var(--primary),var(--accent)); }
+  /* ---- detail ---- */
+  #detail h2 { margin-bottom:10px; }
+  video { width:100%; border-radius:12px; background:#000; margin:10px 0; }
+  .shorts { display:flex; gap:12px; flex-wrap:wrap; }
+  .shorts video { width:200px; }
+  pre, textarea { background:var(--surface2); border:1px solid var(--border);
+        border-radius:10px; padding:14px; font:12.5px/1.5 Menlo,monospace;
+        color:var(--text); white-space:pre-wrap; word-break:break-word; }
+  textarea { width:100%; min-height:380px; resize:vertical; }
+  .btn { background:linear-gradient(90deg,var(--primary),#9a7dff); color:#fff;
+         border:none; padding:10px 22px; border-radius:10px; font-weight:700;
+         cursor:pointer; font-size:14px; }
+  .btn.ghost { background:var(--surface2); color:var(--text);
+               border:1px solid var(--border); }
+  .row { display:flex; gap:10px; align-items:center; margin:12px 0; }
+  .hist { color:var(--muted); font-size:13px; padding:6px 0;
+          border-bottom:1px solid var(--border); }
+  .ok { color:var(--accent); } .bad { color:var(--err); }
+  h3 { margin:18px 0 8px; font-size:15px; color:var(--muted);
+       text-transform:uppercase; letter-spacing:1px; }
+  .empty { color:var(--muted); text-align:center; padding:34px;
+           border:1px dashed var(--border); border-radius:14px; }
+  details summary { cursor:pointer; color:var(--muted); margin:8px 0; }
+</style>
+</head>
+<body>
+<header>
+  <div class="dot" id="livedot"></div>
+  <h1><b>vee</b> · video editing engine</h1>
+  <nav>
+    <button class="on" data-tab="projects">Projects</button>
+    <button data-tab="brand">Brand kit</button>
+    <button data-tab="config">Config</button>
+  </nav>
+</header>
+<main>
+  <section id="tab-projects">
+    <div class="card" id="active" style="display:none">
+      <div class="stage" id="a-stage">—</div>
+      <div class="msg" id="a-msg"></div>
+      <div class="barwrap"><div class="bar" id="a-bar"></div></div>
+      <div class="barmeta">
+        <span><b id="a-pct">0%</b> complete</span>
+        <span>ETA <span class="eta" id="a-eta">…</span></span>
+      </div>
+    </div>
+    <div id="projlist"></div>
+    <div id="detail"></div>
+    <h3>History</h3>
+    <div id="history" class="card"><div class="empty">nothing yet</div></div>
+  </section>
+
+  <section id="tab-brand" style="display:none">
+    <div class="card">
+      <h2>Brand kit</h2>
+      <p style="color:var(--muted);margin:6px 0 12px">Colors, fonts and channel
+        name used by every generated title card, slide and caption.</p>
+      <textarea id="brand-yaml"></textarea>
+      <div class="row"><button class="btn" onclick="saveBrand()">Save brand kit</button>
+        <span id="brand-status" style="color:var(--muted)"></span></div>
+    </div>
+  </section>
+
+  <section id="tab-config" style="display:none">
+    <div class="card">
+      <h2>Engine config</h2>
+      <p style="color:var(--muted);margin:6px 0 12px">Pipeline thresholds,
+        models, render settings. Restart the daemon to apply.</p>
+      <textarea id="config-yaml"></textarea>
+      <div class="row"><button class="btn" onclick="saveConfig()">Save config</button>
+        <span id="config-status" style="color:var(--muted)"></span></div>
+    </div>
+  </section>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let selected = null;
+
+/* ---------------- tabs ---------------- */
+document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
+  document.querySelectorAll("nav button").forEach(x => x.classList.remove("on"));
+  b.classList.add("on");
+  ["projects","brand","config"].forEach(t =>
+    $("tab-"+t).style.display = (t === b.dataset.tab) ? "" : "none");
+  if (b.dataset.tab === "brand") loadYaml("brand");
+  if (b.dataset.tab === "config") loadYaml("config");
+});
+
+/* ---------------- live progress ---------------- */
+function fmtEta(s) {
+  if (s == null) return "estimating…";
+  s = Math.max(0, Math.round(s));
+  const m = Math.floor(s / 60), sec = s % 60;
+  if (m >= 60) return Math.floor(m/60) + "h " + (m%60) + "m";
+  return m > 0 ? m + "m " + String(sec).padStart(2,"0") + "s" : sec + "s";
+}
+function showProgress(ev) {
+  $("active").style.display = "";
+  $("a-stage").textContent = ev.stage_label + " — " + ev.project;
+  $("a-msg").textContent = ev.message || "";
+  const pct = Math.round(ev.overall_frac * 1000) / 10;
+  $("a-bar").style.width = pct + "%";
+  $("a-bar").classList.toggle("indet", ev.overall_frac < 0.005);
+  $("a-pct").textContent = pct.toFixed(1) + "%";
+  $("a-eta").textContent = fmtEta(ev.eta_s);
+}
+function hideProgress() { $("active").style.display = "none"; }
+
+/* ---------------- SSE + polling ---------------- */
+function connect() {
+  const es = new EventSource("/api/events");
+  es.onopen = () => $("livedot").classList.add("live");
+  es.onerror = () => { $("livedot").classList.remove("live");
+                       es.close(); setTimeout(connect, 3000); };
+  es.addEventListener("update", (e) => {
+    const d = JSON.parse(e.data);
+    if (d.type === "progress") showProgress(d);
+    if (d.type === "finished") { hideProgress(); refresh(); }
+    if (d.type === "started") refresh();
+  });
+}
+connect();
+setInterval(refresh, 7000);
+
+/* ---------------- project list ---------------- */
+async function refresh() {
+  const s = await (await fetch("/api/status")).json();
+  if (s.last_event && s.current) showProgress(s.last_event);
+  if (!s.current) hideProgress();
+
+  const list = $("projlist");
+  if (!s.projects.length) {
+    list.innerHTML = `<div class="empty">Drop a folder ending in
+      <b>_undone</b> (with screen.mp4 + optional camera/voice) into the
+      projects directory — it will be picked up automatically.</div>`;
+  } else {
+    list.innerHTML = s.projects.map(p => {
+      const prog = p.progress && p.tag === "_processing"
+        ? `<div class="miniwrap"><div class="mini" style="width:${(p.progress.overall_frac*100).toFixed(1)}%"></div></div>`
+        : `<div style="flex:1"></div>`;
+      return `<div class="proj" onclick="openProject('${p.name}')">
+        <b>${p.name}</b>
+        <span class="tag t${p.tag}">${p.tag.replace(/_/g," ").trim()}</span>
+        ${prog}
+        <span style="color:var(--muted);font-size:12px">${(p.outputs||[]).length} outputs</span>
+      </div>`;
+    }).join("");
+  }
+
+  $("history").innerHTML = s.history.length
+    ? s.history.map(h => `<div class="hist">
+        <span class="${h.outcome === "done" ? "ok" : "bad"}">●</span>
+        <b>${h.project}</b> — ${h.outcome}${h.error ? ": " + h.error : ""}
+        <span style="float:right">${h.took_s}s</span></div>`).join("")
+    : '<div class="empty">nothing yet</div>';
+
+  if (selected) renderDetail(await (await fetch("/api/project/"+selected)).json());
+}
+
+async function openProject(name) {
+  selected = name;
+  renderDetail(await (await fetch("/api/project/"+name)).json());
+  $("detail").scrollIntoView({behavior:"smooth"});
+}
+
+function md(s) { // minimal markdown -> html
+  return s.replace(/&/g,"&amp;").replace(/</g,"&lt;")
+    .replace(/^### (.*)$/gm,"<h4>$1</h4>").replace(/^## (.*)$/gm,"<h3>$1</h3>")
+    .replace(/^# (.*)$/gm,"<h2>$1</h2>")
+    .replace(/\*\*(.+?)\*\*/g,"<b>$1</b>").replace(/`(.+?)`/g,"<code>$1</code>")
+    .replace(/^- (.*)$/gm,"• $1").replace(/\n/g,"<br>");
+}
+
+function renderDetail(d) {
+  const f = (path) => `/api/project/${d.name}/file?path=${encodeURIComponent(path)}`;
+  let html = `<div class="card"><h2>${d.name}
+    <span class="tag t${d.tag}">${d.tag.replace(/_/g," ").trim()}</span></h2>`;
+
+  if (d.tag === "_review") {
+    html += `<div class="row">
+      <button class="btn" onclick="approve('${d.name}')">✓ Approve plan & render</button>
+      <span style="color:var(--muted)">or edit work/direction.json first</span></div>`;
+    if (d.edit_plan) html += `<pre>${md(d.edit_plan)}</pre>`;
+  }
+  if (d.error) html += `<pre style="border-color:var(--err)">${md(d.error)}</pre>`;
+
+  if (d.tag === "_done") {
+    html += `<video controls preload="metadata" src="${f("output/final_youtube.mp4")}"></video>`;
+    html += `<div class="shorts">` + (d.shorts || []).map(s =>
+      `<video controls preload="metadata" src="${f("output/shorts/"+s)}"></video>`).join("") + `</div>`;
+  }
+  if (d.state) {
+    const stages = Object.entries(d.state.stages).map(([k,v]) => {
+      const icon = {done:"✅",failed:"❌",running:"⏳",skipped:"⏭️",pending:"·"}[v.status] || "·";
+      return `${icon} ${k}`;
+    }).join("&nbsp;&nbsp;");
+    html += `<div style="color:var(--muted);font-size:13px;margin:8px 0">${stages}</div>`;
+  }
+  if (d.metadata_md) html += `<details><summary>YouTube metadata</summary><pre>${md(d.metadata_md)}</pre></details>`;
+  if (d.transcript_md) html += `<details><summary>Edited transcript</summary><pre>${md(d.transcript_md)}</pre></details>`;
+  if (d.edit_plan && d.tag !== "_review") html += `<details><summary>Edit plan</summary><pre>${md(d.edit_plan)}</pre></details>`;
+  if (d.log_tail) html += `<details><summary>Pipeline log</summary><pre>${d.log_tail.replace(/</g,"&lt;")}</pre></details>`;
+  html += `</div>`;
+  $("detail").innerHTML = html;
+}
+
+async function approve(name) {
+  await fetch(`/api/project/${name}/approve`, {method:"POST"});
+  refresh();
+}
+
+/* ---------------- yaml editors ---------------- */
+async function loadYaml(kind) {
+  const d = await (await fetch("/api/"+kind)).json();
+  $(kind+"-yaml").value = d.yaml;
+}
+async function saveYaml(kind) {
+  const r = await fetch("/api/"+kind, {method:"POST",
+    headers:{"Content-Type":"application/json"},
+    body: JSON.stringify({yaml: $(kind+"-yaml").value})});
+  $(kind+"-status").textContent = r.ok ? "saved ✓" : "invalid YAML / schema ✗";
+  setTimeout(() => $(kind+"-status").textContent = "", 3000);
+}
+const saveBrand = () => saveYaml("brand");
+const saveConfig = () => saveYaml("config");
+
+refresh();
+</script>
+</body>
+</html>
