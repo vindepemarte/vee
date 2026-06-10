@@ -158,12 +158,14 @@ instead of staring at thousands of video frames.</p>
       cut, always keeping 0.15s of breathing room on each side so cuts feel
       natural, never clipped.</li>
   <li><b>Filler words</b> — isolated "um", "uh", "erm" get removed.</li>
-  <li><b>Retakes &amp; false starts</b> — text similarity finds places where
-      you said nearly the same sentence twice, or said "wait, let me redo
-      that". These candidates go to <b>Gemma 4</b> (the local AI), which reads
-      them in context and rules: <i>cut</i> (a real retake — keep the later,
-      better take) or <i>keep</i> (you repeated yourself on purpose, for
-      emphasis or teaching). It defaults to cutting clear retakes.</li>
+  <li><b>Retakes &amp; false starts</b> — text similarity compares nearby
+      segments and explicit redo markers like "wait, let me redo that". These
+      candidates go to <b>Gemma 4</b> (the local AI), which reads them in
+      context and rules: <i>cut</i> (a real retake — keep the later, better
+      take) or <i>keep</i> (you repeated yourself on purpose, for emphasis or
+      teaching). For longer videos, a second full-transcript Gemma pass looks
+      for paraphrased or multi-sentence retakes the matcher missed, with a
+      strict cut budget.</li>
 </ul>
 <p>The result is the <b>Edit Decision List</b> — the exact list of moments
 that survive. A safety check guarantees no cut ever lands in the middle of a
@@ -233,13 +235,14 @@ just proceeds.</div>
 
 <h2 id="s7"><span class="n">7</span>Building the graphics
   <span class="pill det-pill">deterministic</span></h2>
-<p>Every card and callout the director ordered is now actually produced. Your
-brand kit (<span class="tag">brandkit/brand.yaml</span> — colors, fonts,
+<p>Every card, slide and callout the director ordered is now actually produced.
+Your brand kit (<span class="tag">brandkit/brand.yaml</span> — colors, fonts,
 channel name) is injected into HTML templates, and HyperFrames renders each
 one in a headless Chrome with GSAP animations — fade-ups, sliding accent bars,
-springy buttons — into real video files. Callouts are rendered <b>with a
-transparent background</b> (ProRes alpha), so they float over your footage
-like a motion-graphics layer. Same input, same pixels, every time.</p>
+staggered bullet reveals, springy buttons — into real video files. Callouts are
+rendered <b>with a transparent background</b> (ProRes alpha), so they float
+over your footage like a motion-graphics layer. Same input, same pixels, every
+time.</p>
 
 <h2 id="s8"><span class="n">8</span>Rendering the YouTube master
   <span class="pill det-pill">deterministic</span></h2>
@@ -265,7 +268,9 @@ camera as a big square on top with the screen below — or, with no camera, the
 screen centered over a blurred, darkened copy of itself. Captions get bigger
 and punchier (max 4 words at a time), and the hook line the AI wrote appears
 at the top for the first three seconds. Same cuts, same enhanced voice —
-ready for TikTok, Reels, Shorts.</p>
+ready for TikTok, Reels, Shorts. If the model misses shorts on a long enough
+video, VEE falls back to the strongest continuous kept span instead of silently
+shipping none.</p>
 
 <h2 id="s10"><span class="n">10</span>Quality control
   <span class="pill ai-pill">AI-assisted</span></h2>
