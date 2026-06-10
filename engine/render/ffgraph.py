@@ -80,23 +80,23 @@ def render_footage_segment(seg: FootageSegment, plan: RenderPlan,
                            cfg: RenderCfg,
                            on_progress: Callable[[float], None] | None = None
                            ) -> Path:
+    """Video-only, exactly round(dur*fps) frames. Audio is built separately
+    in one sample-accurate pass (render/audio_edit.py) — never per segment,
+    or codec padding accumulates into A/V drift."""
     w, h, fps = plan.width, plan.height, plan.fps
     dur = seg.duration
+    frames = max(int(round(dur * fps)), 1)
     screen_ss = seg.master_start + plan.screen_offset
 
-    args: list[str] = ["-ss", f"{max(screen_ss, 0):.3f}", "-t", f"{dur:.3f}",
+    args: list[str] = ["-ss", f"{max(screen_ss, 0):.3f}",
+                       "-t", f"{dur + 0.5:.3f}",
                        "-i", str(inputs.screen.path)]
-    n_inputs = 1
     cam_idx = -1
     if seg.layout in ("camera-pip", "camera-full") and inputs.camera:
         cam_ss = seg.master_start + (plan.camera_offset or 0.0)
-        args += ["-ss", f"{max(cam_ss, 0):.3f}", "-t", f"{dur:.3f}",
+        args += ["-ss", f"{max(cam_ss, 0):.3f}", "-t", f"{dur + 0.5:.3f}",
                  "-i", str(inputs.camera.path)]
-        cam_idx = n_inputs
-        n_inputs += 1
-    args += ["-ss", f"{seg.master_start:.3f}", "-t", f"{dur:.3f}",
-             "-i", str(voice)]
-    voice_idx = n_inputs
+        cam_idx = 1
 
     parts: list[str] = []
     if seg.layout == "camera-full" and cam_idx >= 0:
@@ -110,29 +110,25 @@ def render_footage_segment(seg: FootageSegment, plan: RenderPlan,
         parts.append(f"[scr][cam]overlay={x}:{y}:format=auto[v]")
     else:  # screen-only / screen-zoom
         parts.append(_screen_chain("0:v", "v", w, h, fps, seg.zoom))
-    parts.append(f"[{voice_idx}:a]aresample=48000,pan=stereo|c0=c0|c1=c0[a]")
 
-    args += ["-filter_complex", ";".join(parts),
-             "-map", "[v]", "-map", "[a]",
-             *_video_args(cfg), *AUDIO_ARGS,
-             "-t", f"{dur:.3f}", str(out)]
+    args += ["-filter_complex", ";".join(parts), "-map", "[v]", "-an",
+             *_video_args(cfg), "-frames:v", str(frames), str(out)]
     run_ffmpeg(args, duration_s=dur, on_progress=on_progress)
     return out
 
 
 def render_card_segment(card: CardSegment, plan: RenderPlan, out: Path,
                         cfg: RenderCfg) -> Path:
-    """Normalize a generated asset clip to canonical format + silent audio."""
+    """Normalize a generated asset clip to canonical video-only format."""
     w, h, fps = plan.width, plan.height, plan.fps
+    frames = max(int(round(card.duration * fps)), 1)
     args = [
         "-i", str(card.asset),
-        "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo",
         "-filter_complex",
         f"[0:v]scale={w}:{h}:force_original_aspect_ratio=decrease,"
         f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2:color=0x101014,setsar=1,fps={fps}[v]",
-        "-map", "[v]", "-map", "1:a",
-        *_video_args(cfg), *AUDIO_ARGS,
-        "-t", f"{card.duration:.3f}", str(out),
+        "-map", "[v]", "-an",
+        *_video_args(cfg), "-frames:v", str(frames), str(out),
     ]
     run_ffmpeg(args, duration_s=card.duration)
     return out
@@ -150,16 +146,22 @@ def concat_segments(files: list[Path], out: Path) -> Path:
 
 def final_pass(concat: Path, out: Path, cfg: RenderCfg, *,
                duration: float,
+               audio: Path | None = None,
                captions: Path | None = None,
                overlays: list[tuple[Insertion, Path]] | None = None,
                sfx: list[tuple[SFXCue, Path]] | None = None,
                loudnorm: str | None = None,
                on_progress: Callable[[float], None] | None = None) -> Path:
-    """Burn captions, composite overlays, mix SFX, normalize loudness."""
+    """Mux the edited audio, burn captions, composite overlays, mix SFX,
+    normalize loudness — one encode."""
     overlays = overlays or []
     sfx = sfx or []
 
     args: list[str] = ["-i", str(concat)]
+    base = 1
+    if audio is not None:
+        args += ["-i", str(audio)]
+        base = 2
     for _, path in overlays:
         args += ["-i", str(path)]
     for _, path in sfx:
@@ -168,7 +170,7 @@ def final_pass(concat: Path, out: Path, cfg: RenderCfg, *,
     parts: list[str] = []
     vlabel = "0:v"
     for n, (ins, _) in enumerate(overlays):
-        idx = 1 + n
+        idx = base + n
         nxt = f"ov{n}"
         end = ins.t + ins.duration_s
         parts.append(
@@ -182,11 +184,16 @@ def final_pass(concat: Path, out: Path, cfg: RenderCfg, *,
         parts.append(f"[{vlabel}]ass={captions.name}[vf]")
         vlabel = "vf"
 
-    alabel = "0:a"
+    raw_a = "1:a" if audio is not None else "0:a"
+    alabel = raw_a
+    if audio is not None:
+        parts.append(f"[{raw_a}]aresample=48000,"
+                     f"pan=stereo|c0=c0|c1=c0[avoice]")
+        alabel = "avoice"
     if sfx:
         mix_inputs = [f"[{alabel}]"]
         for n, (cue, _) in enumerate(sfx):
-            idx = 1 + len(overlays) + n
+            idx = base + len(overlays) + n
             ms = int(cue.t * 1000)
             parts.append(f"[{idx}:a]adelay={ms}|{ms},"
                          f"volume={cue.gain_db}dB[sfx{n}]")
@@ -202,8 +209,8 @@ def final_pass(concat: Path, out: Path, cfg: RenderCfg, *,
 
     if parts:
         args += ["-filter_complex", ";".join(parts)]
-        args += ["-map", f"[{vlabel}]" if vlabel not in ("0:v",) else vlabel]
-        args += ["-map", f"[{alabel}]" if alabel not in ("0:a",) else alabel]
+        args += ["-map", f"[{vlabel}]" if vlabel != "0:v" else vlabel]
+        args += ["-map", f"[{alabel}]" if alabel not in ("0:a", "1:a") else alabel]
         args += [*_video_args(cfg)]
         args += AUDIO_ARGS if alabel != "0:a" else ["-c:a", "copy"]
     else:

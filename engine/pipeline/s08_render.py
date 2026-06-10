@@ -50,10 +50,16 @@ def run(ctx: PipelineContext) -> None:
         seg_files.append(out)
         done_dur += seg.duration
 
-    # 2) concat
-    ctx.progress(STAGE, 0.78, "joining segments")
+    # 2) concat video + build the edited audio in one sample-accurate pass
+    ctx.progress(STAGE, 0.76, "joining segments")
     concat = ctx.paths.work / "concat.mp4"
     ffgraph.concat_segments(seg_files, concat)
+
+    ctx.progress(STAGE, 0.78, "building edited audio track")
+    from ..render.audio_edit import build_edited_audio, events_from_plan
+    edited_audio = build_edited_audio(
+        ctx.paths.voice_enhanced, events_from_plan(plan),
+        ctx.paths.work / "edited_audio.wav", ctx.paths.work)
 
     # 3) captions on the edited timeline
     captions: Path | None = None
@@ -73,11 +79,12 @@ def run(ctx: PipelineContext) -> None:
     sfx_pairs = [(cue.model_copy(update={"t": plan.to_final(cue.t)}), path)
                  for cue, path in _resolve_sfx(ctx, direction)]
     ctx.progress(STAGE, 0.81, "re-measuring edited loudness")
-    loudnorm = _edited_loudnorm(ctx, concat)
+    loudnorm = _edited_loudnorm(ctx, edited_audio)
     ctx.progress(STAGE, 0.82, "final pass (captions, overlays, sound)")
     ffgraph.final_pass(
         concat, ctx.paths.final_video, rcfg,
         duration=plan.edited_duration,
+        audio=edited_audio,
         captions=captions,
         overlays=plan.overlays,
         sfx=sfx_pairs,
@@ -94,11 +101,11 @@ def run(ctx: PipelineContext) -> None:
     log.info("render: wrote %s", ctx.paths.final_video)
 
 
-def _edited_loudnorm(ctx: PipelineContext, concat: Path) -> str | None:
+def _edited_loudnorm(ctx: PipelineContext, audio: Path) -> str | None:
     from ..media import measure_loudness
     a = ctx.cfg.audio
     try:
-        m = measure_loudness(concat)
+        m = measure_loudness(audio)
     except Exception as e:
         log.warning("loudness re-measure failed (%s) — skipping normalization", e)
         return None

@@ -28,8 +28,11 @@ TEMPLATE_CATALOG = """\
 Available visual templates (you fill the text slots, design is fixed):
 - title-card   (fullscreen, 3.5s) : opening card. slots: title, subtitle
 - chapter-card (fullscreen, 2.5s) : section break. slots: title
-- callout      (overlay, 2-8s)    : small text pill over footage for ONE key
-                                    fact/term/command worth emphasizing. slot: text
+- slide        (fullscreen, 5s)   : animated bullet slide summarizing steps,
+                                    a list, or key takeaways just explained.
+                                    slots: title + 2-5 short bullets
+- callout      (overlay, 2-8s)    : text pill over footage for a key fact,
+                                    term, command or number. slot: text
 - end-card     (fullscreen, 5s)   : closing card. slots: title, subtitle"""
 
 LAYOUT_RULES = """\
@@ -78,10 +81,17 @@ class LLMShort(BaseModel):
     hook: str
 
 
+class LLMSlide(BaseModel):
+    t_s: float
+    title: str
+    bullets: list[str] = Field(default_factory=list)
+
+
 class LLMDirection(BaseModel):
     layouts: list[LLMLayout]
     title_card: LLMCard | None = None
     chapter_cards: list[LLMChapter] = Field(default_factory=list)
+    slides: list[LLMSlide] = Field(default_factory=list)
     callouts: list[LLMCallout] = Field(default_factory=list)
     end_card: LLMCard | None = None
     sfx: list[LLMSfx] = Field(default_factory=list)
@@ -94,17 +104,26 @@ class LLMDirection(BaseModel):
 
 SYSTEM_PROMPT = """\
 You are the creative director of a YouTube tech/screencast channel, turning a
-raw edited screencast into a polished, watchable video. You receive the edited
-transcript (with timestamps of the FINAL video), what is visible on screen,
-and a fixed template catalog. Decide:
+raw edited screencast into a polished, watchable, VISUALLY RICH video. You
+receive the edited transcript (with timestamps of the FINAL video), what is
+visible on screen, and a fixed template catalog. Decide:
 1. layouts: when the camera is fullscreen, a small square bubble, or hidden
-2. a title card, chapter cards at section changes, an end card
-3. a FEW callouts for genuinely key facts/commands (less is more, 0-6 total)
-4. subtle whoosh/pop SFX at chapter transitions only
-5. YouTube chapters, video title (catchy but honest), description (2-4
-   sentences + what viewers learn), and 5-10 tags
-All timestamps refer to the edited video timeline you are shown.
-Be conservative: a clean video beats a cluttered one."""
+2. a title card at the start, a chapter card at EVERY section change
+   (roughly every 2-5 minutes of content), an end card
+3. supporting visuals throughout — this matters: aim for roughly ONE
+   supporting visual every 30-60 seconds wherever the narration provides
+   concrete material:
+   - a callout when a key fact, command, term or number is stated
+   - a slide (title + 2-5 short bullets) right AFTER a multi-step
+     explanation, a list, or at the end of a section as a recap
+   Never invent content — every visual quotes or summarizes what was
+   actually said. Skip stretches with nothing concrete.
+4. whoosh SFX at every chapter transition (they are mixed subtly)
+5. YouTube chapters matching the chapter cards, video title (catchy but
+   honest), description (2-4 sentences + what viewers learn), 5-10 tags
+6. shorts: ALWAYS pick highlight spans if the video is longer than a minute —
+   the strongest hooks with a payoff (a result shown, a tip completed)
+All timestamps refer to the edited video timeline you are shown."""
 
 
 import contextlib

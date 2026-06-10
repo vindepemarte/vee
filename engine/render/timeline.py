@@ -117,7 +117,7 @@ def build_plan(inputs: ProjectInputs, edl: EDL, direction: Direction | None,
         fullscreen.sort(key=lambda p: p[1].t)
         shift = 0.0
         for i, ins in fullscreen:
-            t = ins.t + shift
+            t = round((ins.t + shift) * plan.fps) / plan.fps  # frame grid
             pieces, t = _split_at(pieces, t)
             cards.append(CardSegment(idx=0, asset=card_assets[i],
                                      edited_start=t, duration=ins.duration_s))

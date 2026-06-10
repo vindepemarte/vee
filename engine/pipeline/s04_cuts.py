@@ -84,8 +84,21 @@ def run(ctx: PipelineContext) -> None:
     elif candidates:
         cuts += [c["span"] for c in candidates if c["score"] >= 88]
 
+    if cfg.llm_adjudication and t.duration_s > 90:
+        ctx.progress(STAGE, 0.65, "AI scanning full transcript for retakes")
+        try:
+            cuts += _full_retake_scan(ctx, cuts)
+        except LLMError as e:
+            log.warning("full retake scan failed (%s) — continuing", e)
+
     ctx.progress(STAGE, 0.85, "building edit decision list")
     edl = _build_edl(t.duration_s, cuts, cfg.min_segment_s)
+    # Snap every keep boundary to the output frame grid. Segments are later
+    # rendered with exact frame counts and the edited audio is cut at these
+    # same boundaries — this is what keeps A/V sync drift at zero across
+    # hundreds of cuts.
+    fps = ctx.cfg.render.fps or ctx.inputs.screen.fps or 30.0
+    edl = _quantize_edl(edl, round(fps, 3), cfg.min_segment_s)
     ctx.save("edl", ctx.paths.edl_json, edl)
     log.info("cuts: %.1fs -> %.1fs (%d keeps, %d cuts)",
              edl.source_duration_s, edl.edited_duration_s,
@@ -190,6 +203,71 @@ def _adjudicate(ctx: PipelineContext, candidates: list[dict]) -> list[CutSpan]:
     return spans
 
 
+# ------------------------------------------------------------------ full scan
+
+class RetakeSpan(BaseModel):
+    start_s: float
+    end_s: float
+    reason: str = ""
+
+
+class RetakeScan(BaseModel):
+    cuts: list[RetakeSpan] = Field(default_factory=list)
+
+
+SCAN_PROMPT = """\
+You are reviewing the FULL transcript of a screencast for retakes the simple
+text matcher missed. The speaker often re-attempts an explanation several
+times — possibly rephrased, possibly spanning several sentences — until one
+attempt lands. Earlier failed attempts and abandoned half-sentences must go;
+the FINAL attempt stays.
+
+Rules:
+- Mark a cut from the START of the first failed attempt to the START of the
+  attempt that is kept. Use the transcript timestamps.
+- Only cut content that is re-attempted or clearly abandoned mid-thought.
+  NEVER cut something said once, recaps, or deliberate repetition.
+- Pauses and filler words are already handled elsewhere — ignore them.
+Return an empty list if the transcript is already clean."""
+
+
+def _full_retake_scan(ctx: PipelineContext,
+                      existing: list[CutSpan]) -> list[CutSpan]:
+    t = ctx.transcript
+    lines = [f"[{seg.s:07.1f}-{seg.e:07.1f}] {seg.text}" for seg in t.segments]
+    client = OllamaClient(ctx.cfg.ollama)
+    result = client.structured(
+        RetakeScan, system=SCAN_PROMPT,
+        user="Transcript:\n" + "\n".join(lines),
+        think=True, temperature=0.1, num_ctx=32768)
+    client.unload()
+
+    words = t.all_words()
+    starts = [w.s for w in words]
+
+    def snap(x: float) -> float:
+        # snap to the nearest word start so cuts always land between words
+        return min(starts, key=lambda s: abs(s - x)) if starts else x
+
+    spans: list[CutSpan] = []
+    budget = 0.35 * t.duration_s - sum(c.end - c.start for c in existing
+                                       if c.reason in (CutReason.REPETITION,
+                                                       CutReason.FALSE_START))
+    for r in sorted(result.cuts, key=lambda r: r.end_s - r.start_s,
+                    reverse=True):
+        a, b = snap(max(r.start_s, 0)), snap(min(r.end_s, t.duration_s))
+        if not (1.0 <= b - a <= 90.0):
+            continue
+        if b - a > budget:
+            continue
+        budget -= (b - a)
+        spans.append(CutSpan(start=a, end=b, reason=CutReason.LLM,
+                             detail=("retake scan: " + r.reason)[:160]))
+    log.info("cuts: full scan added %d retake cuts (%.1fs)",
+             len(spans), sum(s.end - s.start for s in spans))
+    return spans
+
+
 # ------------------------------------------------------------------ EDL build
 
 def _build_edl(duration: float, cuts: list[CutSpan],
@@ -207,6 +285,23 @@ def _build_edl(duration: float, cuts: list[CutSpan],
         keeps = [KeepSegment(id=0, start=0.0, end=duration)]
         merged = []
     return EDL(keeps=keeps, cuts=merged, source_duration_s=duration,
+               edited_duration_s=sum(k.duration for k in keeps))
+
+
+def _quantize_edl(edl: EDL, fps: float, min_segment_s: float) -> EDL:
+    """Snap keep boundaries to the frame grid so every keep is a whole number
+    of frames. Video and audio are then cut at identical instants."""
+    keeps: list[KeepSegment] = []
+    for k in edl.keeps:
+        a = round(k.start * fps) / fps
+        b = round(k.end * fps) / fps
+        if b - a >= max(min_segment_s, 2 / fps):
+            keeps.append(KeepSegment(id=len(keeps), start=round(a, 6),
+                                     end=round(b, 6)))
+    if not keeps:
+        keeps = edl.keeps
+    return EDL(keeps=keeps, cuts=edl.cuts,
+               source_duration_s=edl.source_duration_s,
                edited_duration_s=sum(k.duration for k in keeps))
 
 

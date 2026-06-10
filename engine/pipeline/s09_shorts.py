@@ -50,10 +50,13 @@ def run(ctx: PipelineContext) -> None:
 
 
 def _mini_edl(ctx: PipelineContext, start: float, end: float) -> EDL:
-    """Intersect the main EDL keeps with [start, end] (master timebase)."""
+    """Intersect the main EDL keeps with [start, end] (master timebase),
+    keeping boundaries on the frame grid (A/V sync)."""
+    fps = round(ctx.cfg.render.fps or ctx.inputs.screen.fps or 30.0, 3)
     keeps = []
     for k in ctx.edl.keeps:
-        a, b = max(k.start, start), min(k.end, end)
+        a = round(max(k.start, start) * fps) / fps
+        b = round(min(k.end, end) * fps) / fps
         if b - a > 0.05:
             keeps.append(KeepSegment(id=len(keeps), start=a, end=b))
     return EDL(keeps=keeps, cuts=[], source_duration_s=ctx.edl.source_duration_s,
@@ -81,16 +84,22 @@ def _render_short(ctx: PipelineContext, pick, n: int, on_progress) -> None:
     concat = ctx.paths.work / f"short{n}_concat.mp4"
     ffgraph.concat_segments(seg_files, concat)
 
+    from ..render.audio_edit import build_edited_audio
+    clip_audio = build_edited_audio(
+        ctx.paths.voice_enhanced,
+        [("trim", k.start, k.end) for k in edl.keeps],
+        ctx.paths.work / f"short{n}_audio.wav", ctx.paths.work)
+
     captions = _short_captions(ctx, edl, n, pick.hook)
     final = ctx.paths.shorts_dir / f"clip_{n + 1:02d}.mp4"
     ln = None
     try:
         from ..pipeline.s08_render import _edited_loudnorm
-        ln = _edited_loudnorm(ctx, concat)
+        ln = _edited_loudnorm(ctx, clip_audio)
     except Exception:
         pass
     ffgraph.final_pass(concat, final, rcfg, duration=total,
-                       captions=captions, loudnorm=ln,
+                       audio=clip_audio, captions=captions, loudnorm=ln,
                        on_progress=lambda f: on_progress(0.75 + 0.25 * f))
 
 
@@ -99,19 +108,17 @@ def _render_vertical_segment(ctx: PipelineContext, keep: KeepSegment,
     inputs = ctx.inputs
     sync = inputs.sync
     dur = keep.duration
+    frames = max(int(round(dur * fps)), 1)
     bg = load_brand()["colors"]["background"].lstrip("#")
 
     screen_ss = keep.start + sync.screen_s
-    args: list[str] = ["-ss", f"{max(screen_ss, 0):.3f}", "-t", f"{dur:.3f}",
-                       "-i", str(inputs.screen.path)]
+    args: list[str] = ["-ss", f"{max(screen_ss, 0):.3f}",
+                       "-t", f"{dur + 0.5:.3f}", "-i", str(inputs.screen.path)]
     has_cam = inputs.camera is not None
     if has_cam:
         cam_ss = keep.start + (sync.camera_s or 0.0)
-        args += ["-ss", f"{max(cam_ss, 0):.3f}", "-t", f"{dur:.3f}",
+        args += ["-ss", f"{max(cam_ss, 0):.3f}", "-t", f"{dur + 0.5:.3f}",
                  "-i", str(inputs.camera.path)]
-    voice_idx = 2 if has_cam else 1
-    args += ["-ss", f"{keep.start:.3f}", "-t", f"{dur:.3f}",
-             "-i", str(ctx.paths.voice_enhanced)]
 
     if has_cam:
         # camera square on top (1080x1080), screen fitted in the lower 840px
@@ -130,13 +137,12 @@ def _render_vertical_segment(ctx: PipelineContext, keep: KeepSegment,
             f"[b]scale={W}:-2,fps={fps}[fg];"
             f"[bg][fg]overlay=(W-w)/2:(H-h)/2,setsar=1[v]"
         )
-    flt += f";[{voice_idx}:a]aresample=48000,pan=stereo|c0=c0|c1=c0[a]"
 
-    args += ["-filter_complex", flt, "-map", "[v]", "-map", "[a]",
+    args += ["-filter_complex", flt, "-map", "[v]", "-an",
              "-c:v", ctx.cfg.render.encoder, "-b:v", "8M",
              "-pix_fmt", "yuv420p", *(["-allow_sw", "1"]
                                       if ctx.cfg.render.encoder == "h264_videotoolbox" else []),
-             *ffgraph.AUDIO_ARGS, "-t", f"{dur:.3f}", str(out)]
+             "-frames:v", str(frames), str(out)]
     run_ffmpeg(args, duration_s=dur)
 
 
