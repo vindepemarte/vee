@@ -208,7 +208,9 @@ def final_pass(concat: Path, out: Path, cfg: RenderCfg, *,
         args += AUDIO_ARGS if alabel != "0:a" else ["-c:a", "copy"]
     else:
         args += ["-c", "copy"]
-    args += ["-movflags", "+faststart", str(out)]
+    # hard-cap output: delayed overlay/SFX inputs can make the muxer pad the
+    # audio stream past the real timeline (seen with ProRes overlay inputs)
+    args += ["-t", f"{duration:.3f}", "-movflags", "+faststart", str(out)]
     run_ffmpeg(args, duration_s=duration, on_progress=on_progress,
                cwd=captions.parent if captions is not None else None)
     return out

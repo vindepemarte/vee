@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1920, height=1080" />
+    <script src="vendor/gsap.min.js"></script>
+    <style>
+      * { margin: 0; padding: 0; box-sizing: border-box; }
+      html, body { width: 1920px; height: 1080px; overflow: hidden;
+                   background: {{BG}}; }
+      body { font-family: "{{FONT_HEADING}}", "Helvetica Neue", sans-serif; }
+      .glow { position: absolute; width: 1600px; height: 1600px; border-radius: 50%;
+              background: radial-gradient(circle, {{PRIMARY}}2e 0%, transparent 60%);
+              top: 50%; left: 50%; transform: translate(-50%, -50%); }
+      .stage { position: absolute; inset: 0; display: flex; flex-direction: column;
+               align-items: center; justify-content: center; gap: 34px; }
+      .title { color: {{TEXT}}; font-size: 96px; font-weight: 800;
+               letter-spacing: -1.5px; text-align: center; max-width: 1500px; }
+      .subtitle { color: {{MUTED}}; font-size: 42px; font-weight: 500;
+                  text-align: center; max-width: 1200px; }
+      .cta { margin-top: 26px; background: linear-gradient(90deg, {{PRIMARY}}, {{ACCENT}});
+             color: #fff; font-size: 38px; font-weight: 700;
+             padding: 22px 56px; border-radius: 18px; }
+      .channel { position: absolute; bottom: 70px; left: 0; right: 0;
+                 text-align: center; color: {{MUTED}}; font-size: 30px;
+                 font-weight: 600; letter-spacing: 4px; text-transform: uppercase; }
+    </style>
+  </head>
+  <body>
+    <div id="root" data-composition-id="main" data-start="0"
+         data-duration="{{DURATION}}" data-width="1920" data-height="1080">
+      <div class="glow"></div>
+      <div class="stage">
+        <div class="title" id="title">{{TITLE}}</div>
+        <div class="subtitle" id="subtitle">{{SUBTITLE}}</div>
+        <div class="cta" id="cta">Subscribe for more</div>
+      </div>
+      <div class="channel" id="channel">{{CHANNEL}}</div>
+    </div>
+    <script>
+      window.__timelines = window.__timelines || {};
+      const D = {{DURATION}};
+      const tl = gsap.timeline({ paused: true });
+      tl.from("#title", { opacity: 0, y: 50, duration: 0.7, ease: "power3.out" }, 0.1)
+        .from("#subtitle", { opacity: 0, y: 30, duration: 0.6, ease: "power3.out" }, 0.4)
+        .from("#cta", { opacity: 0, scale: 0.85, duration: 0.5, ease: "back.out(1.6)" }, 0.7)
+        .from("#channel", { opacity: 0, duration: 0.5 }, 0.9);
+      window.__timelines["main"] = tl;
+    </script>
+  </body>
+</html>

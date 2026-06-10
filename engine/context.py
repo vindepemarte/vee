@@ -38,7 +38,20 @@ class PipelineContext:
 
     @property
     def inputs(self) -> ProjectInputs:
-        return self._load("inputs", self.paths.inputs_json, ProjectInputs)
+        inp: ProjectInputs = self._load("inputs", self.paths.inputs_json,
+                                        ProjectInputs)
+        # resolve media paths against the CURRENT root (folder gets retagged);
+        # also self-heal stale absolute paths from older runs
+        for info in (inp.screen, inp.camera, inp.voice):
+            if info is None:
+                continue
+            if not info.path.is_absolute():
+                info.path = self.paths.root / info.path
+            elif not info.path.exists():
+                healed = self.paths.root / info.path.name
+                if healed.exists():
+                    info.path = healed
+        return inp
 
     @property
     def transcript(self) -> Transcript:

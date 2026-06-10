@@ -67,9 +67,9 @@ def run(ctx: PipelineContext) -> None:
     ctx.progress(STAGE, 0.4, "checking cut boundaries against words")
     issues += _midword_check(ctx)
 
-    # 4) black/frozen frames at boundaries
+    # 4) black/frozen frames at boundaries (dark brand cards are expected)
     ctx.progress(STAGE, 0.55, "scanning for black frames")
-    issues += _blackframe_check(final)
+    issues += _blackframe_check(final, _card_windows(plan))
 
     # 5) Gemma vision spot-check
     if ctx.cfg.qc.llm_spot_check and ctx.cfg.direction.enabled:
@@ -102,7 +102,19 @@ def _midword_check(ctx: PipelineContext) -> list[QCIssue]:
     return issues[:20]
 
 
-def _blackframe_check(final: Path) -> list[QCIssue]:
+def _card_windows(plan: dict) -> list[tuple[float, float]]:
+    """Final-timeline spans occupied by generated fullscreen cards."""
+    windows = []
+    shift = 0.0
+    for pre_t, dur in sorted(plan.get("card_events", [])):
+        start = pre_t + shift
+        windows.append((start - 0.3, start + dur + 0.3))
+        shift += dur
+    return windows
+
+
+def _blackframe_check(final: Path,
+                      ignore: list[tuple[float, float]]) -> list[QCIssue]:
     cmd = [FFMPEG, "-hide_banner", "-nostdin", "-i", str(final),
            "-vf", "blackdetect=d=0.4:pix_th=0.08", "-an", "-f", "null", "-"]
     out = subprocess.run(cmd, capture_output=True, text=True)
@@ -111,6 +123,8 @@ def _blackframe_check(final: Path) -> list[QCIssue]:
         if "black_start" in line:
             try:
                 t = float(line.split("black_start:")[1].split()[0])
+                if any(a <= t <= b for a, b in ignore):
+                    continue  # an intentionally dark brand card
                 issues.append(QCIssue(severity="warning", code="black-segment",
                                       t=t, message=line.strip()[:160]))
             except (IndexError, ValueError):

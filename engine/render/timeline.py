@@ -44,9 +44,17 @@ class RenderPlan:
     fps: float
     segments: list[FootageSegment | CardSegment] = field(default_factory=list)
     overlays: list[tuple[Insertion, Path]] = field(default_factory=list)
+    # fullscreen cards as (pre-shift edited t, duration) — every timestamp on
+    # the edited timeline must be shifted by the cards spliced before it
+    card_events: list[tuple[float, float]] = field(default_factory=list)
     edited_duration: float = 0.0
     screen_offset: float = 0.0
     camera_offset: float | None = None
+
+    def to_final(self, edited_t: float) -> float:
+        """Map a pre-card edited-timeline instant to the final timeline."""
+        return edited_t + sum(d for (ct, d) in self.card_events
+                              if ct <= edited_t + 1e-6)
 
 
 def master_to_edited(t: float, edl: EDL) -> float | None:
@@ -116,6 +124,7 @@ def build_plan(inputs: ProjectInputs, edl: EDL, direction: Direction | None,
             for p in pieces:
                 if p.edited_start >= t:
                     p.edited_start += ins.duration_s
+            plan.card_events.append((t - shift, ins.duration_s))
             shift += ins.duration_s
 
     merged: list[FootageSegment | CardSegment] = sorted(
@@ -125,11 +134,12 @@ def build_plan(inputs: ProjectInputs, edl: EDL, direction: Direction | None,
     plan.segments = merged
     plan.edited_duration = sum(s.duration for s in merged)
 
-    # 3. overlay insertions (rendered in final pass)
+    # 3. overlay insertions (rendered in final pass) — shifted past cards
     if direction and overlay_assets:
         for i, ins in enumerate(direction.insertions):
             if ins.mode == "overlay" and i in overlay_assets:
-                plan.overlays.append((ins, overlay_assets[i]))
+                shifted = ins.model_copy(update={"t": plan.to_final(ins.t)})
+                plan.overlays.append((shifted, overlay_assets[i]))
     return plan
 
 

@@ -64,12 +64,14 @@ def run(ctx: PipelineContext) -> None:
             width=rcfg.width, height=rcfg.height,
             max_words=ctx.cfg.captions.max_words_per_line,
             max_duration=ctx.cfg.captions.max_line_duration_s,
-            brand=_brand_captions(ctx))
+            brand=_brand_captions(ctx),
+            to_final=plan.to_final)
 
     # 4) final pass: captions + overlays + SFX + loudness re-normalization
     # (cutting silences raises integrated loudness, so normalize the EDITED
     # audio, not the source track)
-    sfx_pairs = _resolve_sfx(ctx, direction)
+    sfx_pairs = [(cue.model_copy(update={"t": plan.to_final(cue.t)}), path)
+                 for cue, path in _resolve_sfx(ctx, direction)]
     ctx.progress(STAGE, 0.81, "re-measuring edited loudness")
     loudnorm = _edited_loudnorm(ctx, concat)
     ctx.progress(STAGE, 0.82, "final pass (captions, overlays, sound)")
@@ -87,6 +89,7 @@ def run(ctx: PipelineContext) -> None:
         "edited_duration": plan.edited_duration,
         "segments": len(plan.segments),
         "fps": plan.fps, "width": plan.width, "height": plan.height,
+        "card_events": plan.card_events,
     }, indent=2))
     log.info("render: wrote %s", ctx.paths.final_video)
 

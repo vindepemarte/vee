@@ -1,0 +1,21 @@
+# Your channel's visual identity — edit once, applies to every video.
+name: My Channel
+
+colors:
+  background: "#101014"
+  surface: "#1b1b22"
+  primary: "#7c5cff"     # main accent (title underlines, pills)
+  accent: "#00d4aa"      # secondary accent
+  text: "#f5f5f7"
+  muted: "#9a9aa5"
+
+fonts:
+  heading: "Helvetica Neue"
+  body: "Helvetica Neue"
+  mono: "Menlo"
+
+# Optional absolute path to a logo PNG shown on title/end cards.
+logo: null
+
+captions:
+  font: "Helvetica Neue"

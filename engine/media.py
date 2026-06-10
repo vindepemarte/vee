@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import re
 import subprocess
 from pathlib import Path
@@ -76,6 +77,7 @@ def run_ffmpeg(args: Sequence[str], *, duration_s: float | None = None,
         cmd += ["-loglevel", "error"]
     cmd += list(args)
 
+    logging.getLogger("vee.ffmpeg").debug("run: %s", " ".join(cmd))
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                             text=True, cwd=str(cwd) if cwd else None)
     stderr_chunks: list[str] = []

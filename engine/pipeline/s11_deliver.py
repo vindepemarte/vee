@@ -20,6 +20,19 @@ def _ts(seconds: float) -> str:
     return f"{h:02d}:{m:02d}:{s:02d}" if h else f"{m:02d}:{s:02d}"
 
 
+def _card_shift(ctx: PipelineContext):
+    """Final-timeline shift from fullscreen cards (see render_plan.json)."""
+    import json
+    events: list[list[float]] = []
+    plan_file = ctx.paths.work / "render_plan.json"
+    if plan_file.exists():
+        events = json.loads(plan_file.read_text()).get("card_events", [])
+
+    def to_final(t: float) -> float:
+        return t + sum(d for ct, d in events if ct <= t + 1e-6)
+    return to_final
+
+
 def run(ctx: PipelineContext) -> None:
     ctx.progress(STAGE, 0.2, "writing edited transcript")
     direction: Direction | None = None
@@ -49,10 +62,11 @@ def _write_transcript_md(ctx: PipelineContext, direction: Direction | None) -> N
         "",
     ]
 
+    to_final = _card_shift(ctx)
     if direction and direction.chapters:
         lines += ["## Chapters", ""]
         for ch in direction.chapters:
-            lines.append(f"- **{_ts(ch.t)}** {ch.title}")
+            lines.append(f"- **{_ts(to_final(ch.t))}** {ch.title}")
         lines.append("")
 
     lines += ["## Transcript (edited timeline)", ""]
@@ -62,6 +76,7 @@ def _write_transcript_md(ctx: PipelineContext, direction: Direction | None) -> N
         start = master_to_edited((seg.s + seg.e) / 2, edl)
         if start is None:
             continue
+        start = to_final(start)
         layout = layout_at(seg.s)
         if layout and layout != last_layout:
             lines.append(f"\n> **[layout → {layout}]**\n")
@@ -94,12 +109,13 @@ def _write_metadata_md(ctx: PipelineContext, direction: Direction | None) -> Non
     lines += ["## Description", "",
               (md.description if md and md.description else "(generated description pending)"), ""]
     if direction and direction.chapters:
+        to_final = _card_shift(ctx)
         lines += ["### Chapters (paste into description)", ""]
         chapters = direction.chapters
-        if not chapters or chapters[0].t > 0.01:
+        if not chapters or to_final(chapters[0].t) > 0.01:
             lines.append("00:00 Intro")
         for ch in chapters:
-            lines.append(f"{_ts(ch.t)} {ch.title}")
+            lines.append(f"{_ts(to_final(ch.t))} {ch.title}")
         lines.append("")
     if md and md.tags:
         lines += ["## Tags", "", ", ".join(md.tags), ""]

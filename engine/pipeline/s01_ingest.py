@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import logging
 import tempfile
-from pathlib import Path
+from pathlib import Path  # noqa: F401  (used for relative path rewrite)
 
 from ..context import PipelineContext
 from ..media import AUDIO_EXTS, VIDEO_EXTS, extract_audio_wav, probe
@@ -102,6 +102,11 @@ def run(ctx: PipelineContext) -> None:
     sync = _compute_sync(ctx, screen, camera, voice, master_role)
 
     notes_file = root / "notes.md"
+    # store paths relative to the project root: the folder gets renamed
+    # (_processing/_done/...) and absolute paths would go stale
+    for info in (screen, camera, voice):
+        if info is not None:
+            info.path = Path(info.path.name)
     inputs = ProjectInputs(
         screen=screen, camera=camera, voice=voice,
         notes=notes_file.read_text() if notes_file.exists() else None,

@@ -15,7 +15,7 @@ PUNCT_BREAK = re.compile(r"[.!?…]$")
 def caption_style(width: int, height: int, *, shorts: bool = False,
                   brand: dict | None = None) -> pysubs2.SSAStyle:
     brand = brand or {}
-    scale = height / 1080
+    scale = min(width, height) / 1080
     style = pysubs2.SSAStyle()
     style.fontname = brand.get("font", "Helvetica Neue")
     style.fontsize = int((84 if shorts else 52) * scale)
@@ -26,10 +26,9 @@ def caption_style(width: int, height: int, *, shorts: bool = False,
     style.outline = max(2, int(3 * scale))
     style.shadow = max(1, int(2 * scale))
     style.borderstyle = 1
-    style.alignment = pysubs2.Alignment.BOTTOM_CENTER if not shorts \
-        else pysubs2.Alignment.MIDDLE_CENTER
-    style.marginv = int((64 if not shorts else 320) * scale)
-    style.marginl = style.marginr = int(120 * scale)
+    style.alignment = pysubs2.Alignment.BOTTOM_CENTER
+    style.marginv = int((64 if not shorts else 420) * scale)
+    style.marginl = style.marginr = int((120 if not shorts else 60) * scale)
     return style
 
 
@@ -57,11 +56,14 @@ def build_ass(transcript: Transcript, edl: EDL, out: Path, *,
               width: int, height: int, max_words: int = 6,
               max_duration: float = 4.0, shorts: bool = False,
               brand: dict | None = None,
-              edited_window: tuple[float, float] | None = None) -> Path:
+              edited_window: tuple[float, float] | None = None,
+              to_final=None) -> Path:
     """Write an .ass file with captions on the edited timeline.
 
     `edited_window` (start, end) restricts + rebases captions for shorts clips.
+    `to_final` optionally maps edited time to the final timeline (card shifts).
     """
+    to_final = to_final or (lambda t: t)
     subs = pysubs2.SSAFile()
     subs.info["PlayResX"] = str(width)
     subs.info["PlayResY"] = str(height)
@@ -76,6 +78,7 @@ def build_ass(transcript: Transcript, edl: EDL, out: Path, *,
         end = master_to_edited((line[-1].s + line[-1].e) / 2, edl)
         if start is None or end is None:
             continue
+        start, end = to_final(start), to_final(end)
         end = max(end, start + 0.4)
         if edited_window:
             a, b = edited_window
