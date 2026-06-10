@@ -25,13 +25,23 @@ from .state import STAGE_LABELS, STAGE_ORDER, STAGE_WEIGHTS, ProjectPaths
 
 STATS_FILE = USER_STATE_DIR / "stage_stats.json"
 
-# Default processing rate: seconds of wall time per minute of source footage.
+# Per-stage prediction model: wall_s = OVERHEAD + rate * footage_minutes.
+# Overheads are fixed costs that do NOT scale with video length (model
+# loading, the single direction LLM call, asset renders). Without them a
+# short test clip poisons the learned rates and ETAs explode on long videos.
+STAGE_OVERHEAD = {
+    "ingest": 5.0, "audio": 25.0, "transcribe": 60.0, "cuts": 35.0,
+    "scenes": 40.0, "direct": 300.0, "assets": 90.0, "render": 30.0,
+    "shorts": 30.0, "qc": 45.0, "deliver": 1.0,
+}
+# Marginal cost: extra seconds per minute of source footage.
 DEFAULT_RATES = {
-    "ingest": 2.0, "audio": 8.0, "transcribe": 12.0, "cuts": 6.0,
-    "scenes": 8.0, "direct": 10.0, "assets": 8.0, "render": 25.0,
-    "shorts": 8.0, "qc": 5.0, "deliver": 1.0,
+    "ingest": 1.0, "audio": 7.0, "transcribe": 22.0, "cuts": 1.0,
+    "scenes": 4.0, "direct": 4.0, "assets": 1.0, "render": 25.0,
+    "shorts": 3.0, "qc": 2.0, "deliver": 0.1,
 }
 EWMA_ALPHA = 0.4
+MIN_LEARN_MINUTES = 2.0   # don't learn rates from tiny clips
 
 
 @dataclass
@@ -67,9 +77,10 @@ class StageStats:
             pass
 
     def record(self, stage: str, wall_s: float, footage_min: float) -> None:
-        if footage_min <= 0 or wall_s <= 0:
-            return
-        rate = wall_s / footage_min
+        if footage_min < MIN_LEARN_MINUTES or wall_s <= 0:
+            return  # fixed overhead dominates tiny clips — nothing to learn
+        marginal = max(wall_s - STAGE_OVERHEAD.get(stage, 0.0), 0.0)
+        rate = marginal / footage_min
         prev = self.rates.get(stage, rate)
         self.rates[stage] = EWMA_ALPHA * rate + (1 - EWMA_ALPHA) * prev
         try:
@@ -81,7 +92,8 @@ class StageStats:
             pass
 
     def predict(self, stage: str, footage_min: float) -> float:
-        return self.rates.get(stage, 10.0) * max(footage_min, 0.1)
+        return (STAGE_OVERHEAD.get(stage, 10.0)
+                + self.rates.get(stage, 5.0) * max(footage_min, 0.1))
 
 
 Subscriber = Callable[[ProgressEvent], None]
