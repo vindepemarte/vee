@@ -1,0 +1,69 @@
+# Video Editing Engine — global configuration
+# Paths may use ~ for home.
+
+projects_dir: ./projects
+
+ollama:
+  base_url: http://127.0.0.1:11434
+  model: gemma4:12b          # editorial brain (text + vision)
+  keep_alive: 0              # unload model between stages to free unified memory
+  timeout_s: 600
+  max_retries: 3
+
+asr:
+  model: large-v3
+  device: cpu                # whisperx ctranslate2 has no MPS; int8 CPU is fast enough
+  compute_type: int8
+  batch_size: 8
+  language: en
+
+audio:
+  denoise: true              # DeepFilterNet
+  target_lufs: -14.0         # YouTube standard
+  true_peak: -1.5
+  lra: 11
+  presence_eq_db: 2.5        # "body" presence boost @ 3kHz
+  highpass_hz: 80
+
+cuts:
+  silence_gap_s: 0.6         # cut inter-word gaps longer than this
+  pad_s: 0.15                # breathing room kept on each side of a cut
+  min_segment_s: 0.4         # drop keep-segments shorter than this
+  llm_adjudication: true     # Gemma reviews repetition/false-start candidates
+
+render:
+  width: 1920
+  height: 1080
+  encoder: h264_videotoolbox
+  bitrate: 10M
+  fps: null                  # null = inherit from screen recording
+  pip:
+    size: 0.26               # camera width as fraction of frame width
+    corner: bottom-right     # top-left | top-right | bottom-left | bottom-right
+    margin: 0.03
+    radius_frac: 0.16        # rounded-corner radius as fraction of pip size
+
+captions:
+  enabled: true
+  max_words_per_line: 6
+  max_line_duration_s: 4.0
+
+shorts:
+  enabled: true
+  max_clips: 3
+  min_s: 30
+  max_s: 90
+
+direction:
+  enabled: true              # the AI editorial brain (layouts, slides, chapters)
+  think: true                # let Gemma reason before deciding (better, slower)
+
+review_gate: false           # true (or folder tag *_undone_review) pauses after edit plan
+
+qc:
+  enabled: true
+  max_fix_iterations: 2
+
+web:
+  host: 127.0.0.1
+  port: 8765

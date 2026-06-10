@@ -1,0 +1,9 @@
+projects_dir: /Users/vdpm/Documents/codex-projects/video-editing-engine/projects
+direction:
+  enabled: false
+shorts:
+  enabled: false
+qc:
+  llm_spot_check: false
+audio:
+  denoise: true
