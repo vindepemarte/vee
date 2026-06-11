@@ -2,8 +2,8 @@ from pydantic import BaseModel
 
 from engine.config import Config
 from engine.doctor import _active_llm_providers
-from engine.llm.client import (LLMError, RoutedLLMClient, _json_only,
-                               _openrouter_messages, _provider_for,
+from engine.llm.client import (LLMError, RoutedLLMClient, _fallback_client,
+                               _json_only, _openrouter_messages, _provider_for,
                                _schema_name)
 
 
@@ -130,3 +130,20 @@ def test_structured_falls_back_after_empty_primary_response(monkeypatch):
 
     assert result.answer == "ok"
     assert calls == ["openrouter", "openrouter", "local"]
+
+
+def test_fallback_ignores_failed_task_provider_and_model_override():
+    cfg = Config(
+        llm={
+            "provider": "hybrid",
+            "fallback_provider": "local",
+            "provider_direction": "openrouter",
+            "model_direction": "minimax/minimax-m3",
+        },
+        ollama={"model": "gemma4:12b"},
+    )
+
+    fallback = _fallback_client(cfg, "direction")
+
+    assert fallback.provider == "local"
+    assert fallback.model == "gemma4:12b"

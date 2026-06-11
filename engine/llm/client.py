@@ -339,8 +339,13 @@ def _hybrid_provider(task: str) -> LLMProvider:
 
 def _fallback_client(cfg: Config, task: str) -> RoutedLLMClient:
     fallback = _fallback_provider_for(cfg, task)
+    llm = cfg.llm.model_copy(update={
+        "provider": fallback,
+        f"provider_{task}": None,
+        f"model_{task}": "",
+    })
     return RoutedLLMClient(cfg.model_copy(update={
-        "llm": cfg.llm.model_copy(update={"provider": fallback})
+        "llm": llm
     }), task=task)
 
 

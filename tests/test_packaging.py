@@ -11,7 +11,7 @@ def test_npm_manifest_exposes_global_vee_without_pycache_glob():
     pkg = json.loads((ROOT / "package.json").read_text())
 
     assert pkg["name"] == "@vindepemarte/vee"
-    assert pkg["version"] == "0.1.1"
+    assert pkg["version"] == "0.1.2"
     assert pkg["bin"]["vee"] == "npm/bin/vee.js"
     assert "engine/**" not in pkg["files"]
     assert "engine/**/*.py" in pkg["files"]
