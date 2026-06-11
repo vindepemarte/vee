@@ -233,7 +233,7 @@ def _full_retake_scan(ctx: PipelineContext,
                       existing: list[CutSpan]) -> list[CutSpan]:
     t = ctx.transcript
     lines = [f"[{seg.s:07.1f}-{seg.e:07.1f}] {seg.text}" for seg in t.segments]
-    client = client_for(ctx.cfg, "reasoning")
+    client = client_for(ctx.cfg, "retakes")
     result = client.structured(
         RetakeScan, system=SCAN_PROMPT,
         user="Transcript:\n" + "\n".join(lines),

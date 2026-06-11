@@ -4,7 +4,7 @@ from engine.config import Config
 from engine.doctor import _active_llm_providers
 from engine.llm.client import (LLMError, RoutedLLMClient, _fallback_client,
                                _json_only, _openrouter_messages, _provider_for,
-                               _schema_name)
+                               _schema_name, _with_schema_instruction)
 
 
 class SampleResponse(BaseModel):
@@ -74,6 +74,43 @@ def test_schema_name_is_openrouter_safe():
     schema["title"] = "Sample Response!"
 
     assert _schema_name(schema) == "Sample_Response_"
+
+
+def test_schema_instruction_is_embedded_in_system_prompt():
+    schema = SampleResponse.model_json_schema()
+    messages = [{"role": "system", "content": "sys"},
+                {"role": "user", "content": "go"}]
+
+    out = _with_schema_instruction(messages, schema)
+
+    assert out[0]["role"] == "system"
+    assert "sys" in out[0]["content"]
+    assert '"answer"' in out[0]["content"]
+    assert "EXACT property names" in out[0]["content"]
+    assert messages[0]["content"] == "sys"  # input not mutated
+
+
+def test_schema_instruction_without_system_message():
+    schema = SampleResponse.model_json_schema()
+    out = _with_schema_instruction([{"role": "user", "content": "go"}], schema)
+
+    assert out[0]["role"] == "system"
+    assert '"answer"' in out[0]["content"]
+
+
+def test_json_only_extracts_json_despite_surrounding_prose():
+    raw = ('Here is my analysis first.\n'
+           '{"answer": "ok", "note": "a {brace} in \\"text\\""}\n'
+           'Hope this helps!')
+    assert _json_only(raw) == '{"answer": "ok", "note": "a {brace} in \\"text\\""}'
+
+    raw_array = "thinking...\n[1, 2, [3]] trailing words"
+    assert _json_only(raw_array) == "[1, 2, [3]]"
+
+
+def test_json_only_keeps_plain_json_intact():
+    assert _json_only('{"answer": "ok"}') == '{"answer": "ok"}'
+    assert _json_only('```json\n{"answer": "ok"}\n```') == '{"answer": "ok"}'
 
 
 def test_json_only_rejects_empty_llm_content():

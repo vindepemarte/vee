@@ -10,7 +10,7 @@ from __future__ import annotations
 import logging
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import AliasChoices, BaseModel, Field
 
 from ..assets_lib import sfx_catalog
 from ..context import PipelineContext
@@ -47,42 +47,51 @@ natural content boundaries (scene changes, topic shifts), not mid-sentence.
 Keep each span >= 8s; do not flip layouts more than ~once per 20-40s."""
 
 
+# Models sometimes drift to `start`/`end`/`t` despite the schema; accept the
+# common variants instead of burning a retry on them.
+_START = AliasChoices("start_s", "start")
+_END = AliasChoices("end_s", "end")
+_T = AliasChoices("t_s", "t", "time_s")
+
+
 class LLMLayout(BaseModel):
-    start_s: float
-    end_s: float
+    start_s: float = Field(validation_alias=_START)
+    end_s: float = Field(validation_alias=_END)
     layout: Literal["camera-full", "camera-pip", "screen-only"]
 
 
 class LLMCard(BaseModel):
-    t_s: float
+    t_s: float = Field(default=0.0, validation_alias=_T)
     title: str
     subtitle: str = ""
 
 
 class LLMCallout(BaseModel):
-    t_s: float
-    duration_s: float = 4.0
+    t_s: float = Field(validation_alias=_T)
+    duration_s: float = Field(default=4.0,
+                              validation_alias=AliasChoices("duration_s",
+                                                            "duration"))
     text: str
 
 
 class LLMSfx(BaseModel):
-    t_s: float
+    t_s: float = Field(validation_alias=_T)
     name: str
 
 
 class LLMChapter(BaseModel):
-    t_s: float
+    t_s: float = Field(validation_alias=_T)
     title: str
 
 
 class LLMShort(BaseModel):
-    start_s: float
-    end_s: float
-    hook: str
+    start_s: float = Field(validation_alias=_START)
+    end_s: float = Field(validation_alias=_END)
+    hook: str = ""
 
 
 class LLMSlide(BaseModel):
-    t_s: float
+    t_s: float = Field(validation_alias=_T)
     title: str
     bullets: list[str] = Field(default_factory=list)
 
@@ -337,7 +346,8 @@ def _sanitize(ctx: PipelineContext, raw: LLMDirection, edited_dur: float,
         b = min(b, a + ctx.cfg.shorts.max_s)
         shorts.append(ShortPick(start=edited_to_master(a, edl),
                                 end=edited_to_master(b, edl),
-                                hook=s.hook.strip()[:80]))
+                                hook=(s.hook.strip() or raw.title.strip()
+                                      or "Watch this")[:80]))
     if not shorts and ctx.cfg.shorts.enabled and edited_dur >= ctx.cfg.shorts.min_s:
         longest = max(edl.keeps, key=lambda k: k.duration, default=None)
         if longest and longest.duration >= ctx.cfg.shorts.min_s:

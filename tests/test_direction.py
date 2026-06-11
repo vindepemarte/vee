@@ -36,6 +36,27 @@ def test_sanitize_accepts_slides_and_guarantees_fullscreen_sfx():
     }
 
 
+def test_llm_models_accept_common_field_name_drift():
+    raw = LLMDirection.model_validate({
+        "layouts": [{"start": 0.0, "end": 40.0, "layout": "screen-only"}],
+        "chapters": [{"t": 5.0, "title": "Setup"}],
+        "shorts": [{"start": 0.0, "end": 35.0}],
+        "callouts": [{"t_s": 8.0, "duration": 3.0, "text": "npm i -g vee"}],
+    })
+
+    assert raw.layouts[0].end_s == 40.0
+    assert raw.chapters[0].t_s == 5.0
+    assert raw.shorts[0].hook == ""
+    assert raw.callouts[0].duration_s == 3.0
+
+
+def test_llm_schema_still_advertises_canonical_names():
+    schema = LLMDirection.model_json_schema()
+    layout = schema["$defs"]["LLMLayout"]["properties"]
+
+    assert "start_s" in layout and "end_s" in layout
+
+
 def test_sanitize_synthesizes_short_from_longest_keep_run():
     edl = EDL(
         keeps=[

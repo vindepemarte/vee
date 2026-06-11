@@ -181,9 +181,14 @@ class OpenRouterClient:
     def chat(self, messages: list[dict], *, schema: dict | None = None,
              think: bool = False, images: list[Path] | None = None,
              temperature: float = 0.2, num_ctx: int = 16384) -> str:
+        routed = _openrouter_messages(messages, images)
+        if schema is not None:
+            # response_format alone is ignored by many models/providers, so
+            # the schema is also spelled out in the system prompt.
+            routed = _with_schema_instruction(routed, schema)
         payload: dict = {
             "model": self.model,
-            "messages": _openrouter_messages(messages, images),
+            "messages": routed,
             "temperature": temperature,
         }
         if schema is not None:
@@ -194,9 +199,8 @@ class OpenRouterClient:
                     "schema": schema,
                 },
             }
-            payload["structured_outputs"] = True
         if think:
-            payload["reasoning_effort"] = "high"
+            payload["reasoning"] = {"effort": "high"}
         resp = self._http.post("/chat/completions", json=payload)
         if resp.status_code != 200:
             raise LLMError(
@@ -408,6 +412,26 @@ def _openrouter_messages(messages: list[dict],
     return out
 
 
+SCHEMA_INSTRUCTION = (
+    "Your entire reply must be a single JSON value that validates against the "
+    "JSON Schema below. Use the EXACT property names from the schema, include "
+    "every required property, and add no extra properties, markdown fences, "
+    "or prose around the JSON.\n\nJSON Schema:\n{schema}"
+)
+
+
+def _with_schema_instruction(messages: list[dict], schema: dict) -> list[dict]:
+    instruction = SCHEMA_INSTRUCTION.format(
+        schema=json.dumps(schema, ensure_ascii=False))
+    out = [dict(m) for m in messages]
+    for m in out:
+        if m.get("role") == "system" and isinstance(m.get("content"), str):
+            m["content"] = f"{m['content']}\n\n{instruction}"
+            return out
+    out.insert(0, {"role": "system", "content": instruction})
+    return out
+
+
 def _schema_name(schema: dict) -> str:
     title = str(schema.get("title") or "vee_response")
     cleaned = "".join(c if c.isalnum() or c == "_" else "_" for c in title)
@@ -439,13 +463,39 @@ def _json_only(raw: str | None) -> str:
         text = text.strip("`")
         if text.lower().startswith("json"):
             text = text[4:].strip()
-    if text.startswith("{") or text.startswith("["):
-        return text
     start = min([i for i in (text.find("{"), text.find("[")) if i >= 0],
                 default=-1)
-    if start >= 0:
-        return text[start:]
-    return text
+    if start < 0:
+        return text
+    balanced = _balanced_json(text, start)
+    return balanced if balanced is not None else text[start:]
+
+
+def _balanced_json(text: str, start: int) -> str | None:
+    """Slice the first complete JSON object/array out of surrounding prose
+    (reasoning preambles before it, commentary after it)."""
+    depth = 0
+    in_str = False
+    escaped = False
+    for i in range(start, len(text)):
+        c = text[i]
+        if in_str:
+            if escaped:
+                escaped = False
+            elif c == "\\":
+                escaped = True
+            elif c == '"':
+                in_str = False
+            continue
+        if c == '"':
+            in_str = True
+        elif c in "{[":
+            depth += 1
+        elif c in "}]":
+            depth -= 1
+            if depth == 0:
+                return text[start:i + 1]
+    return None
 
 
 def _content_text(content: object) -> str | None:
