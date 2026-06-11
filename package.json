@@ -14,7 +14,7 @@
     "url": "https://github.com/vindepemarte/vee/issues"
   },
   "bin": {
-    "vee": "./npm/bin/vee.js"
+    "vee": "npm/bin/vee.js"
   },
   "files": [
     ".env.example",

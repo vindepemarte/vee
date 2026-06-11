@@ -12,7 +12,7 @@ def test_npm_manifest_exposes_global_vee_without_pycache_glob():
 
     assert pkg["name"] == "@vindepemarte/vee"
     assert pkg["version"] == "0.1.0"
-    assert pkg["bin"]["vee"] == "./npm/bin/vee.js"
+    assert pkg["bin"]["vee"] == "npm/bin/vee.js"
     assert "engine/**" not in pkg["files"]
     assert "engine/**/*.py" in pkg["files"]
     assert "npm/bin/vee.js" in pkg["files"]
