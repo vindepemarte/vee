@@ -1,6 +1,6 @@
 {
   "name": "@vindepemarte/vee",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Local-first AI video editing engine with OpenRouter/local/CLI model routing",
   "type": "commonjs",
   "license": "MIT",

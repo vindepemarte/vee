@@ -2,7 +2,8 @@ from pydantic import BaseModel
 
 from engine.config import Config
 from engine.doctor import _active_llm_providers
-from engine.llm.client import (_openrouter_messages, _provider_for,
+from engine.llm.client import (LLMError, RoutedLLMClient, _json_only,
+                               _openrouter_messages, _provider_for,
                                _schema_name)
 
 
@@ -73,3 +74,59 @@ def test_schema_name_is_openrouter_safe():
     schema["title"] = "Sample Response!"
 
     assert _schema_name(schema) == "Sample_Response_"
+
+
+def test_json_only_rejects_empty_llm_content():
+    try:
+        _json_only(None)
+    except LLMError as exc:
+        assert "empty message content" in str(exc)
+    else:
+        raise AssertionError("expected LLMError")
+
+
+def test_structured_falls_back_after_empty_primary_response(monkeypatch):
+    calls: list[str] = []
+
+    class EmptyClient:
+        provider = "openrouter"
+        model = "empty"
+
+        def chat(self, *args, **kwargs):
+            calls.append("openrouter")
+            return None
+
+        def unload(self):
+            return None
+
+        def is_available(self):
+            return True
+
+    class GoodClient:
+        provider = "local"
+        model = "ok"
+
+        def chat(self, *args, **kwargs):
+            calls.append("local")
+            return '{"answer": "ok"}'
+
+        def unload(self):
+            return None
+
+        def is_available(self):
+            return True
+
+    def fake_backend(cfg, provider, task):
+        return EmptyClient() if provider == "openrouter" else GoodClient()
+
+    monkeypatch.setattr("engine.llm.client._make_backend", fake_backend)
+    cfg = Config(
+        llm={"provider": "openrouter", "fallback_provider": "local"},
+        openrouter={"api_key": "sk-test", "max_retries": 2},
+    )
+
+    result = RoutedLLMClient(cfg, "direction").structured(
+        SampleResponse, system="sys", user="user")
+
+    assert result.answer == "ok"
+    assert calls == ["openrouter", "openrouter", "local"]

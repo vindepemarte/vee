@@ -90,6 +90,14 @@ class RoutedLLMClient:
                 last_err = e
                 log.warning("%s request failed (attempt %d/%d): %s",
                             self.provider, attempt, max_retries, str(e)[:300])
+        fallback_provider = _fallback_provider_for(self.cfg, self.task)
+        if fallback_provider != self.provider:
+            log.warning("%s LLM call failed after %d attempts; falling back to %s for %s",
+                        self.provider, max_retries, fallback_provider, self.task)
+            fallback = _fallback_client(self.cfg, self.task)
+            return fallback.structured(response_model, system=system, user=user,
+                                       images=images, think=think,
+                                       temperature=temperature, num_ctx=num_ctx)
         raise LLMError(
             f"{self.provider} LLM call failed after {max_retries} attempts: {last_err}")
 
@@ -196,7 +204,17 @@ class OpenRouterClient:
         data = resp.json()
         if data.get("error"):
             raise LLMError(f"openrouter error: {data['error']}")
-        return data["choices"][0]["message"]["content"]
+        choice = data["choices"][0]
+        message = choice.get("message") or {}
+        content = _content_text(message.get("content"))
+        if not content or not content.strip():
+            finish = choice.get("finish_reason") or "unknown"
+            refusal = message.get("refusal") or ""
+            detail = f", refusal={str(refusal)[:160]}" if refusal else ""
+            raise LLMError(
+                f"openrouter returned empty content for {self.task}/{self.model} "
+                f"(finish_reason={finish}{detail})")
+        return content
 
     def unload(self) -> None:
         return None
@@ -320,12 +338,17 @@ def _hybrid_provider(task: str) -> LLMProvider:
 
 
 def _fallback_client(cfg: Config, task: str) -> RoutedLLMClient:
-    fallback = cfg.llm.fallback_provider
-    if fallback == "hybrid":
-        fallback = _hybrid_provider(task)
+    fallback = _fallback_provider_for(cfg, task)
     return RoutedLLMClient(cfg.model_copy(update={
         "llm": cfg.llm.model_copy(update={"provider": fallback})
     }), task=task)
+
+
+def _fallback_provider_for(cfg: Config, task: str) -> LLMProvider:
+    fallback = cfg.llm.fallback_provider
+    if fallback == "hybrid":
+        fallback = _hybrid_provider(task)
+    return fallback
 
 
 def _model_for(cfg: Config, provider: LLMProvider, task: str) -> str:
@@ -399,8 +422,14 @@ def _cli_prompt(messages: list[dict], schema: dict | None) -> str:
     )
 
 
-def _json_only(raw: str) -> str:
+def _json_only(raw: str | None) -> str:
+    if raw is None:
+        raise LLMError("LLM returned empty message content")
+    if not isinstance(raw, str):
+        raise LLMError(f"LLM returned non-text content: {type(raw).__name__}")
     text = raw.strip()
+    if not text:
+        raise LLMError("LLM returned empty message content")
     if text.startswith("```"):
         text = text.strip("`")
         if text.lower().startswith("json"):
@@ -412,6 +441,24 @@ def _json_only(raw: str) -> str:
     if start >= 0:
         return text[start:]
     return text
+
+
+def _content_text(content: object) -> str | None:
+    if content is None:
+        return None
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        parts: list[str] = []
+        for item in content:
+            if isinstance(item, str):
+                parts.append(item)
+            elif isinstance(item, dict):
+                text = item.get("text")
+                if isinstance(text, str):
+                    parts.append(text)
+        return "\n".join(parts)
+    return str(content)
 
 
 def _data_url(path: Path) -> str:
