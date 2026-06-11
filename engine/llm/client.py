@@ -1,42 +1,114 @@
-"""Ollama client for Gemma 4: schema-constrained JSON calls with retries.
+"""Routed LLM clients for local Ollama, OpenRouter, and logged-in CLIs.
 
-Gemma 4 is a thinking model — Ollama returns reasoning in `message.thinking`.
-We disable thinking by default (fast, deterministic pipeline calls) and allow
-it for the direction stage where editorial judgment benefits.
-
-Structured output uses Ollama's `format` parameter (a JSON schema): the
-server constrains decoding so responses parse. We still validate with
-pydantic and retry with the error appended, belt and braces.
+The pipeline asks for a task route (direction, retakes, vision, qc). Config
+and .env decide which backend/model handles that task.
 """
 from __future__ import annotations
 
 import base64
 import json
 import logging
+import mimetypes
+import subprocess
+import tempfile
 from pathlib import Path
-from typing import TypeVar
+from typing import Protocol, TypeVar
 
 import httpx
 from pydantic import BaseModel, ValidationError
 
-from ..config import OllamaCfg
+from ..config import Config, ENGINE_ROOT, LLMProvider, OllamaCfg
 
 log = logging.getLogger("vee.llm")
 
 T = TypeVar("T", bound=BaseModel)
+
+TEXT_TASKS = {"reasoning", "direction", "retakes", "animation"}
 
 
 class LLMError(RuntimeError):
     pass
 
 
+class StructuredClient(Protocol):
+    provider: str
+    model: str
+
+    def chat(self, messages: list[dict], *, schema: dict | None = None,
+             think: bool = False, images: list[Path] | None = None,
+             temperature: float = 0.2, num_ctx: int = 16384) -> str: ...
+
+    def unload(self) -> None: ...
+
+    def is_available(self) -> bool: ...
+
+
+class RoutedLLMClient:
+    def __init__(self, cfg: Config, task: str = "reasoning"):
+        self.cfg = cfg
+        self.task = task
+        provider = _provider_for(cfg, task)
+        self._client = _make_backend(cfg, provider, task)
+        self.provider = self._client.provider
+        self.model = self._client.model
+
+    def structured(self, response_model: type[T], *, system: str, user: str,
+                   images: list[Path] | None = None, think: bool = False,
+                   temperature: float = 0.2, num_ctx: int = 16384) -> T:
+        if images and self.provider == "claude":
+            fallback = _fallback_client(self.cfg, self.task)
+            log.warning("claude CLI backend does not support image attachments; "
+                        "falling back to %s for %s", fallback.provider, self.task)
+            return fallback.structured(response_model, system=system, user=user,
+                                       images=images, think=think,
+                                       temperature=temperature, num_ctx=num_ctx)
+
+        schema = response_model.model_json_schema()
+        messages = [{"role": "system", "content": system},
+                    {"role": "user", "content": user}]
+        last_err: Exception | None = None
+        max_retries = _max_retries(self.cfg, self.provider)
+        for attempt in range(1, max_retries + 1):
+            raw = ""
+            try:
+                raw = self._client.chat(
+                    messages, schema=schema, think=think, images=images,
+                    temperature=temperature, num_ctx=num_ctx)
+                return response_model.model_validate_json(_json_only(raw))
+            except (ValidationError, json.JSONDecodeError) as e:
+                last_err = e
+                log.warning("%s output failed validation (attempt %d/%d): %s",
+                            self.provider, attempt, max_retries, str(e)[:200])
+                messages.append({"role": "assistant", "content": raw})
+                messages.append({
+                    "role": "user",
+                    "content": ("Your previous answer did not match the required "
+                                f"JSON schema. Error: {str(e)[:500]}\n"
+                                "Answer again with ONLY valid JSON matching the schema."),
+                })
+            except (httpx.HTTPError, subprocess.SubprocessError, LLMError) as e:
+                last_err = e
+                log.warning("%s request failed (attempt %d/%d): %s",
+                            self.provider, attempt, max_retries, str(e)[:300])
+        raise LLMError(
+            f"{self.provider} LLM call failed after {max_retries} attempts: {last_err}")
+
+    def unload(self) -> None:
+        self._client.unload()
+
+    def is_available(self) -> bool:
+        return self._client.is_available()
+
+
 class OllamaClient:
+    provider = "local"
+
     def __init__(self, cfg: OllamaCfg):
         self.cfg = cfg
+        self.model = cfg.model
         self._http = httpx.Client(base_url=cfg.base_url,
                                   timeout=httpx.Timeout(cfg.timeout_s))
 
-    # ------------------------------------------------------------ low level
     def chat(self, messages: list[dict], *, schema: dict | None = None,
              think: bool = False, images: list[Path] | None = None,
              temperature: float = 0.2, num_ctx: int = 16384) -> str:
@@ -44,7 +116,7 @@ class OllamaClient:
             messages = [dict(m) for m in messages]
             messages[-1]["images"] = [_b64(p) for p in images]
         payload: dict = {
-            "model": self.cfg.model,
+            "model": self.model,
             "messages": messages,
             "stream": False,
             "think": think,
@@ -61,45 +133,20 @@ class OllamaClient:
             raise LLMError(f"ollama error: {data['error']}")
         return data["message"]["content"]
 
-    def unload(self) -> None:
-        """Free unified memory immediately (next stage may need it)."""
-        try:
-            self._http.post("/api/chat", json={
-                "model": self.cfg.model, "messages": [], "keep_alive": 0})
-        except Exception:
-            pass
-
-    # ------------------------------------------------------------ typed call
     def structured(self, response_model: type[T], *, system: str, user: str,
                    images: list[Path] | None = None, think: bool = False,
                    temperature: float = 0.2, num_ctx: int = 16384) -> T:
-        """Call the model and parse the response into `response_model`."""
-        schema = response_model.model_json_schema()
-        messages = [{"role": "system", "content": system},
-                    {"role": "user", "content": user}]
-        last_err: Exception | None = None
-        for attempt in range(1, self.cfg.max_retries + 1):
-            try:
-                raw = self.chat(messages, schema=schema, think=think,
-                                images=images, temperature=temperature,
-                                num_ctx=num_ctx)
-                return response_model.model_validate_json(raw)
-            except (ValidationError, json.JSONDecodeError) as e:
-                last_err = e
-                log.warning("LLM output failed validation (attempt %d/%d): %s",
-                            attempt, self.cfg.max_retries, str(e)[:200])
-                messages.append({"role": "assistant", "content": raw})
-                messages.append({
-                    "role": "user",
-                    "content": ("Your previous answer did not match the required "
-                                f"JSON schema. Error: {str(e)[:500]}\n"
-                                "Answer again with ONLY valid JSON matching the schema."),
-                })
-            except httpx.HTTPError as e:
-                last_err = e
-                log.warning("ollama request failed (attempt %d/%d): %s",
-                            attempt, self.cfg.max_retries, e)
-        raise LLMError(f"LLM call failed after {self.cfg.max_retries} attempts: {last_err}")
+        tmp = Config(ollama=self.cfg)
+        return RoutedLLMClient(tmp).structured(
+            response_model, system=system, user=user, images=images,
+            think=think, temperature=temperature, num_ctx=num_ctx)
+
+    def unload(self) -> None:
+        try:
+            self._http.post("/api/chat", json={
+                "model": self.model, "messages": [], "keep_alive": 0})
+        except Exception:
+            pass
 
     def is_available(self) -> bool:
         try:
@@ -108,5 +155,274 @@ class OllamaClient:
             return False
 
 
+class OpenRouterClient:
+    provider = "openrouter"
+
+    def __init__(self, cfg: Config, task: str):
+        self.cfg = cfg
+        self.task = task
+        self.model = _model_for(cfg, "openrouter", task)
+        if not cfg.openrouter.api_key:
+            raise LLMError("VEE_OPENROUTER_API_KEY is required for OpenRouter")
+        self._http = httpx.Client(
+            base_url=cfg.openrouter.base_url,
+            timeout=httpx.Timeout(cfg.openrouter.timeout_s),
+            headers=_openrouter_headers(cfg),
+        )
+
+    def chat(self, messages: list[dict], *, schema: dict | None = None,
+             think: bool = False, images: list[Path] | None = None,
+             temperature: float = 0.2, num_ctx: int = 16384) -> str:
+        payload: dict = {
+            "model": self.model,
+            "messages": _openrouter_messages(messages, images),
+            "temperature": temperature,
+        }
+        if schema is not None:
+            payload["response_format"] = {
+                "type": "json_schema",
+                "json_schema": {
+                    "name": _schema_name(schema),
+                    "schema": schema,
+                },
+            }
+            payload["structured_outputs"] = True
+        if think:
+            payload["reasoning_effort"] = "high"
+        resp = self._http.post("/chat/completions", json=payload)
+        if resp.status_code != 200:
+            raise LLMError(
+                f"openrouter HTTP {resp.status_code}: {resp.text[:500]}")
+        data = resp.json()
+        if data.get("error"):
+            raise LLMError(f"openrouter error: {data['error']}")
+        return data["choices"][0]["message"]["content"]
+
+    def unload(self) -> None:
+        return None
+
+    def is_available(self) -> bool:
+        try:
+            return self._http.get("/models").status_code == 200
+        except httpx.HTTPError:
+            return False
+
+
+class CodexCliClient:
+    provider = "codex"
+
+    def __init__(self, cfg: Config, task: str):
+        self.cfg = cfg
+        self.task = task
+        self.model = _model_for(cfg, "codex", task)
+
+    def chat(self, messages: list[dict], *, schema: dict | None = None,
+             think: bool = False, images: list[Path] | None = None,
+             temperature: float = 0.2, num_ctx: int = 16384) -> str:
+        prompt = _cli_prompt(messages, schema)
+        with tempfile.TemporaryDirectory(prefix="vee_codex_") as td:
+            tmp = Path(td)
+            schema_file = tmp / "schema.json"
+            out_file = tmp / "response.json"
+            schema_file.write_text(json.dumps(schema or {"type": "object"}))
+            cmd = [
+                self.cfg.cli_llm.codex_bin, "exec",
+                "-C", str(ENGINE_ROOT),
+                "--sandbox", "read-only",
+                "--ask-for-approval", "never",
+                "--output-schema", str(schema_file),
+                "--output-last-message", str(out_file),
+            ]
+            if self.model:
+                cmd += ["-m", self.model]
+            for image in images or []:
+                cmd += ["--image", str(image)]
+            cmd += ["-"]
+            subprocess.run(cmd, input=prompt, check=True, capture_output=True, text=True,
+                           timeout=self.cfg.cli_llm.timeout_s)
+            return out_file.read_text() if out_file.exists() else ""
+
+    def unload(self) -> None:
+        return None
+
+    def is_available(self) -> bool:
+        return _bin_ok(self.cfg.cli_llm.codex_bin)
+
+
+class ClaudeCliClient:
+    provider = "claude"
+
+    def __init__(self, cfg: Config, task: str):
+        self.cfg = cfg
+        self.task = task
+        self.model = _model_for(cfg, "claude", task)
+
+    def chat(self, messages: list[dict], *, schema: dict | None = None,
+             think: bool = False, images: list[Path] | None = None,
+             temperature: float = 0.2, num_ctx: int = 16384) -> str:
+        if images:
+            raise LLMError("claude CLI backend does not support image attachments")
+        cmd = [
+            self.cfg.cli_llm.claude_bin,
+            "--print",
+            "--output-format", "text",
+            "--permission-mode", "dontAsk",
+            "--tools", "",
+            "--json-schema", json.dumps(schema or {"type": "object"}),
+        ]
+        if self.model:
+            cmd += ["--model", self.model]
+        if think:
+            cmd += ["--effort", "high"]
+        res = subprocess.run(cmd, input=_cli_prompt(messages, schema),
+                             check=True, capture_output=True, text=True,
+                             timeout=self.cfg.cli_llm.timeout_s)
+        return res.stdout
+
+    def unload(self) -> None:
+        return None
+
+    def is_available(self) -> bool:
+        return _bin_ok(self.cfg.cli_llm.claude_bin)
+
+
+def client_for(cfg: Config, task: str = "reasoning") -> RoutedLLMClient:
+    return RoutedLLMClient(cfg, task=task)
+
+
+def _make_backend(cfg: Config, provider: LLMProvider,
+                  task: str) -> StructuredClient:
+    if provider == "local":
+        local_cfg = cfg.ollama.model_copy(update={"model": _model_for(cfg, "local", task)})
+        return OllamaClient(local_cfg)
+    if provider == "openrouter":
+        return OpenRouterClient(cfg, task)
+    if provider == "codex":
+        return CodexCliClient(cfg, task)
+    if provider == "claude":
+        return ClaudeCliClient(cfg, task)
+    if provider == "hybrid":
+        return _make_backend(cfg, _hybrid_provider(task), task)
+    raise LLMError(f"unsupported LLM provider: {provider}")
+
+
+def _provider_for(cfg: Config, task: str) -> LLMProvider:
+    override = getattr(cfg.llm, f"provider_{task}", None)
+    if override:
+        return override
+    if cfg.llm.provider == "hybrid":
+        return _hybrid_provider(task)
+    return cfg.llm.provider
+
+
+def _hybrid_provider(task: str) -> LLMProvider:
+    return "openrouter" if task in TEXT_TASKS else "local"
+
+
+def _fallback_client(cfg: Config, task: str) -> RoutedLLMClient:
+    fallback = cfg.llm.fallback_provider
+    if fallback == "hybrid":
+        fallback = _hybrid_provider(task)
+    return RoutedLLMClient(cfg.model_copy(update={
+        "llm": cfg.llm.model_copy(update={"provider": fallback})
+    }), task=task)
+
+
+def _model_for(cfg: Config, provider: LLMProvider, task: str) -> str:
+    task_model = getattr(cfg.llm, f"model_{task}", "")
+    if task_model:
+        return task_model
+    if task == "animation" and cfg.llm.model_direction:
+        return cfg.llm.model_direction
+    if provider == "local":
+        return cfg.ollama.model
+    if provider == "openrouter":
+        return cfg.llm.default_openrouter_model
+    if provider == "codex":
+        return cfg.llm.default_codex_model
+    if provider == "claude":
+        return cfg.llm.default_claude_model
+    return ""
+
+
+def _max_retries(cfg: Config, provider: str) -> int:
+    if provider == "openrouter":
+        return cfg.openrouter.max_retries
+    if provider == "local":
+        return cfg.ollama.max_retries
+    return 1
+
+
+def _openrouter_headers(cfg: Config) -> dict[str, str]:
+    headers = {
+        "Authorization": f"Bearer {cfg.openrouter.api_key}",
+        "Content-Type": "application/json",
+        "X-Title": cfg.openrouter.app_name,
+    }
+    if cfg.openrouter.site_url:
+        headers["HTTP-Referer"] = cfg.openrouter.site_url
+    return headers
+
+
+def _openrouter_messages(messages: list[dict],
+                         images: list[Path] | None = None) -> list[dict]:
+    if not images:
+        return messages
+    out = [dict(m) for m in messages]
+    text = out[-1].get("content", "")
+    content: list[dict] = [{"type": "text", "text": text}]
+    for image in images:
+        content.append({
+            "type": "image_url",
+            "image_url": {"url": _data_url(image)},
+        })
+    out[-1]["content"] = content
+    return out
+
+
+def _schema_name(schema: dict) -> str:
+    title = str(schema.get("title") or "vee_response")
+    cleaned = "".join(c if c.isalnum() or c == "_" else "_" for c in title)
+    return cleaned[:60] or "vee_response"
+
+
+def _cli_prompt(messages: list[dict], schema: dict | None) -> str:
+    system = "\n\n".join(m["content"] for m in messages if m["role"] == "system")
+    user = "\n\n".join(m["content"] for m in messages if m["role"] == "user")
+    schema_text = json.dumps(schema or {}, ensure_ascii=False)
+    return (
+        f"{system}\n\n"
+        "Return only valid JSON matching this JSON Schema. Do not include "
+        "markdown fences, explanations, or surrounding text.\n\n"
+        f"JSON Schema:\n{schema_text}\n\n"
+        f"User request:\n{user}"
+    )
+
+
+def _json_only(raw: str) -> str:
+    text = raw.strip()
+    if text.startswith("```"):
+        text = text.strip("`")
+        if text.lower().startswith("json"):
+            text = text[4:].strip()
+    if text.startswith("{") or text.startswith("["):
+        return text
+    start = min([i for i in (text.find("{"), text.find("[")) if i >= 0],
+                default=-1)
+    if start >= 0:
+        return text[start:]
+    return text
+
+
+def _data_url(path: Path) -> str:
+    mime = mimetypes.guess_type(path.name)[0] or "image/jpeg"
+    return f"data:{mime};base64,{_b64(path)}"
+
+
 def _b64(path: Path) -> str:
     return base64.b64encode(path.read_bytes()).decode()
+
+
+def _bin_ok(binary: str) -> bool:
+    import shutil
+    return shutil.which(binary) is not None or Path(binary).exists()

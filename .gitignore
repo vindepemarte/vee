@@ -7,3 +7,6 @@ node_modules/
 engine/web/ui/dist/
 .DS_Store
 *.egg-info/
+.env
+.env.*
+!.env.example

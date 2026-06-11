@@ -62,11 +62,13 @@
 <div class="wrap">
 
 <h1>How <b>VEE</b> turns your raw recording<br>into a finished video</h1>
-<p class="lead">No editing, no cloud, no subscriptions. Everything below runs on
-your Mac: two AI models, a sound chain, and a renderer — choreographed through
-eleven steps. This page explains each one and, more importantly, <i>how the AI
-decides things</i>: when your camera goes fullscreen, where a sound effect
-lands, what deserves a slide.</p>
+<p class="lead">No editing timeline work by hand. By default everything below
+runs on your Mac: local models, a sound chain, and a renderer — choreographed
+through eleven steps. If you want stronger editorial reasoning, <span
+class="tag">.env</span> can route selected LLM stages through OpenRouter or the
+logged-in Codex/Claude CLIs. This page explains each step and, more
+importantly, <i>how the AI decides things</i>: when your camera goes
+fullscreen, where a sound effect lands, what deserves a slide.</p>
 
 <div class="flow">
   <span>Sync</span><i>→</i><span>Voice polish</span><i>→</i>
@@ -160,12 +162,12 @@ instead of staring at thousands of video frames.</p>
   <li><b>Filler words</b> — isolated "um", "uh", "erm" get removed.</li>
   <li><b>Retakes &amp; false starts</b> — text similarity compares nearby
       segments and explicit redo markers like "wait, let me redo that". These
-      candidates go to <b>Gemma 4</b> (the local AI), which reads them in
+      candidates go to the configured reasoning model, which reads them in
       context and rules: <i>cut</i> (a real retake — keep the later, better
       take) or <i>keep</i> (you repeated yourself on purpose, for emphasis or
-      teaching). For longer videos, a second full-transcript Gemma pass looks
-      for paraphrased or multi-sentence retakes the matcher missed, with a
-      strict cut budget.</li>
+      teaching). For longer videos, a second full-transcript pass looks for
+      paraphrased or multi-sentence retakes the matcher missed, with a strict
+      cut budget.</li>
 </ul>
 <p>The result is the <b>Edit Decision List</b> — the exact list of moments
 that survive. A safety check guarantees no cut ever lands in the middle of a
@@ -174,8 +176,8 @@ word.</p>
 <h2 id="s5"><span class="n">5</span>Reading what's on screen
   <span class="pill ai-pill">AI vision</span></h2>
 <p>VEE detects visual scene changes in your screen recording (window switches,
-app changes), grabs one snapshot per scene, and shows each to Gemma 4's vision
-side. Every scene gets a label — <span class="tag">code-editor</span>,
+app changes), grabs one snapshot per scene, and shows each to the configured
+vision model. Every scene gets a label — <span class="tag">code-editor</span>,
 <span class="tag">terminal</span>, <span class="tag">browser</span>,
 <span class="tag">slides</span>, <span class="tag">talking-only</span>… — plus
 a one-line description of what's concretely visible. So the director doesn't
@@ -184,8 +186,8 @@ you said it.</p>
 
 <h2 id="s6"><span class="n">6</span>The director
   <span class="pill ai-pill">the AI brain</span></h2>
-<p>This is the step where taste happens. Gemma 4 receives one big briefing:
-the full edited transcript with timestamps, the scene labels, your
+<p>This is the step where taste happens. The direction model receives one big
+briefing: the full edited transcript with timestamps, the scene labels, your
 <span class="tag">notes.md</span> if present, and a <b>fixed catalog of
 brand templates</b> it's allowed to use. Then it acts as the creative director
 of your channel. Crucially, it can't invent designs — <b>it fills text slots
@@ -278,10 +280,10 @@ shipping none.</p>
 match the render plan, and do the video and audio streams end together? Is
 loudness within 1.5&nbsp;dB of target? Did any cut land mid-word? Any
 unexpected black frames (it knows your dark brand cards are intentional)? Then
-Gemma's vision takes spot-check snapshots of the finished video looking for
-rendering defects — garbled text, broken overlays. Problems are written to
-<span class="tag">qc_report.md</span>; hard errors can trigger an automatic
-re-render.</p>
+the configured vision model takes spot-check snapshots of the finished video
+looking for rendering defects — garbled text, broken overlays. Problems are
+written to <span class="tag">qc_report.md</span>; hard errors can trigger an
+automatic re-render.</p>
 
 <h2 id="s11"><span class="n">11</span>The paperwork
   <span class="pill det-pill">deterministic</span></h2>
@@ -319,10 +321,13 @@ is the step that was mid-flight.</p>
 performs each step per minute of footage and predicts the rest of the run from
 that, blended with live throughput. The first real video calibrates it; after
 that it's accurate from the start.</p>
-<p><b>Privacy:</b> your footage never leaves the machine. Transcription,
-vision, direction, rendering — all local. Library telemetry is disabled, the
-animation runtime is bundled offline, even the sound effects are synthesized
-on your Mac.</p>
+<p><b>Privacy:</b> in <span class="tag">local</span> mode your footage never
+leaves the machine. Transcription, vision, direction, rendering — all local.
+Library telemetry is disabled, the animation runtime is bundled offline, even
+the sound effects are synthesized on your Mac. In <span class="tag">openrouter</span>,
+<span class="tag">hybrid</span>, <span class="tag">codex</span>, or
+<span class="tag">claude</span> modes, only the LLM stages you configure are
+sent to that provider.</p>
 
 <p class="muted" style="margin-top:40px">VEE · local AI video production ·
 dashboard at <span class="tag">localhost:8765</span></p>

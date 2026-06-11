@@ -4,7 +4,7 @@ Deterministic-first, LLM-second:
   1. silence cuts from inter-word gaps (pure math)
   2. isolated filler words (um / uh / erm)
   3. repetition & false-start CANDIDATES via fuzzy text matching, then
-     adjudicated by Gemma (keep the later, better take)
+     adjudicated by the configured reasoning model (keep the later take)
 All timestamps are in the master timebase.
 """
 from __future__ import annotations
@@ -17,7 +17,7 @@ from pydantic import BaseModel, Field
 from rapidfuzz import fuzz
 
 from ..context import PipelineContext
-from ..llm.client import LLMError, OllamaClient
+from ..llm.client import LLMError, client_for
 from ..models import EDL, CutReason, CutSpan, KeepSegment, Transcript, Word
 
 log = logging.getLogger("vee.cuts")
@@ -171,7 +171,7 @@ def _repetition_candidates(t: Transcript) -> list[dict]:
 
 
 def _adjudicate(ctx: PipelineContext, candidates: list[dict]) -> list[CutSpan]:
-    client = OllamaClient(ctx.cfg.ollama)
+    client = client_for(ctx.cfg, "retakes")
     lines = []
     for c in candidates:
         lines.append(
@@ -233,7 +233,7 @@ def _full_retake_scan(ctx: PipelineContext,
                       existing: list[CutSpan]) -> list[CutSpan]:
     t = ctx.transcript
     lines = [f"[{seg.s:07.1f}-{seg.e:07.1f}] {seg.text}" for seg in t.segments]
-    client = OllamaClient(ctx.cfg.ollama)
+    client = client_for(ctx.cfg, "reasoning")
     result = client.structured(
         RetakeScan, system=SCAN_PROMPT,
         user="Transcript:\n" + "\n".join(lines),

@@ -10,6 +10,8 @@ from rich.console import Console
 
 from .config import get_config
 
+TASKS = ("reasoning", "direction", "retakes", "vision", "qc")
+
 
 def run_doctor(console: Console) -> int:
     cfg = get_config()
@@ -42,21 +44,50 @@ def run_doctor(console: Console) -> int:
         except Exception:
             check("ffmpeg libass (caption burning)", False)
 
-    # ollama + model
-    try:
-        from .llm.client import OllamaClient
-        client = OllamaClient(cfg.ollama)
-        up = client.is_available()
-        check("ollama server", up, f"start ollama, expected at {cfg.ollama.base_url}")
-        if up:
-            import httpx
-            tags = httpx.get(f"{cfg.ollama.base_url}/api/tags", timeout=10).json()
-            names = [m["name"] for m in tags.get("models", [])]
-            has = any(n.startswith(cfg.ollama.model) for n in names)
-            check(f"model {cfg.ollama.model}", has,
-                  f"ollama pull {cfg.ollama.model}")
-    except Exception as e:
-        check("ollama server", False, str(e)[:120])
+    # LLM providers
+    providers = _active_llm_providers(cfg)
+    console.print(f" [dim]LLM provider: {cfg.llm.provider}"
+                  f" ({', '.join(sorted(providers))})[/]")
+    if "local" in providers:
+        try:
+            from .llm.client import OllamaClient
+            client = OllamaClient(cfg.ollama)
+            up = client.is_available()
+            check("ollama server", up, f"start ollama, expected at {cfg.ollama.base_url}")
+            if up:
+                import httpx
+                tags = httpx.get(f"{cfg.ollama.base_url}/api/tags", timeout=10).json()
+                names = [m["name"] for m in tags.get("models", [])]
+                has = any(n.startswith(cfg.ollama.model) for n in names)
+                check(f"local model {cfg.ollama.model}", has,
+                      f"ollama pull {cfg.ollama.model}")
+        except Exception as e:
+            check("ollama server", False, str(e)[:120])
+
+    if "openrouter" in providers:
+        check("OpenRouter API key", bool(cfg.openrouter.api_key),
+              "set VEE_OPENROUTER_API_KEY in .env")
+        if cfg.openrouter.api_key:
+            try:
+                import httpx
+                r = httpx.get(f"{cfg.openrouter.base_url}/models",
+                              headers={"Authorization": f"Bearer {cfg.openrouter.api_key}"},
+                              timeout=15)
+                check("OpenRouter /models", r.status_code == 200,
+                      f"HTTP {r.status_code}")
+            except Exception as e:
+                check("OpenRouter /models", False, str(e)[:120])
+
+    if "codex" in providers:
+        check(f"Codex CLI ({cfg.cli_llm.codex_bin})",
+              shutil.which(cfg.cli_llm.codex_bin) is not None
+              or Path(cfg.cli_llm.codex_bin).exists(),
+              "install/login codex CLI")
+    if "claude" in providers:
+        check(f"Claude CLI ({cfg.cli_llm.claude_bin})",
+              shutil.which(cfg.cli_llm.claude_bin) is not None
+              or Path(cfg.cli_llm.claude_bin).exists(),
+              "install/login Claude Code CLI")
 
     # python deps
     for mod, hint in [("whisperx", "uv sync --extra asr"),
@@ -92,3 +123,18 @@ def run_doctor(console: Console) -> int:
         console.print("[green]all good — drop a folder in "
                       f"{cfg.projects_dir} ending in _undone[/]")
     return 1 if failures else 0
+
+
+def _active_llm_providers(cfg) -> set[str]:
+    providers: set[str] = set()
+    for task in TASKS:
+        override = getattr(cfg.llm, f"provider_{task}", None)
+        provider = override or cfg.llm.provider
+        if provider == "hybrid":
+            providers.add("openrouter" if task in {"reasoning", "direction", "retakes"} else "local")
+        else:
+            providers.add(provider)
+    if "claude" in providers:
+        fallback = cfg.llm.fallback_provider
+        providers.add("openrouter" if fallback == "hybrid" else fallback)
+    return providers

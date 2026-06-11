@@ -1,7 +1,8 @@
-"""S05 — Scene detection on the screen recording + Gemma vision labeling.
+"""S05 — Scene detection on the screen recording + vision-model labeling.
 
 Scene boundaries come from PySceneDetect (content detector). One keyframe per
-scene is labeled by Gemma so the direction stage knows WHAT is on screen.
+scene is labeled by the configured vision provider so direction knows what is
+on screen.
 Scene times are stored in the MASTER timebase.
 """
 from __future__ import annotations
@@ -14,7 +15,7 @@ from pathlib import Path
 from pydantic import BaseModel
 
 from ..context import PipelineContext
-from ..llm.client import LLMError, OllamaClient
+from ..llm.client import LLMError, client_for
 from ..media import FFMPEG
 from ..models import Scene, SceneLabel, SceneList
 
@@ -99,7 +100,7 @@ def _label_scenes(ctx: PipelineContext, scenes: list[Scene],
         todo = sorted(scenes, key=lambda s: s.end - s.start,
                       reverse=True)[:MAX_LLM_SCENES]
 
-    client = OllamaClient(ctx.cfg.ollama)
+    client = client_for(ctx.cfg, "vision")
     with tempfile.TemporaryDirectory(prefix="vee_scenes_") as td:
         for n, scene in enumerate(todo):
             mid_screen_t = (scene.start + scene.end) / 2 + offset

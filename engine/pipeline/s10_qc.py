@@ -5,7 +5,7 @@ Deterministic checks (always):
   - loudness within ±1 LU of target
   - no cut lands mid-word (EDL boundaries vs transcript words)
   - black/frozen frame scan at segment boundaries
-Optional Gemma vision spot-check on frames sampled at cut boundaries.
+Optional vision-model spot-check on frames sampled at cut boundaries.
 """
 from __future__ import annotations
 
@@ -73,7 +73,7 @@ def run(ctx: PipelineContext) -> None:
     ctx.progress(STAGE, 0.55, "scanning for black frames")
     issues += _blackframe_check(final, _card_windows(plan))
 
-    # 5) Gemma vision spot-check
+    # 5) vision-model spot-check
     if ctx.cfg.qc.llm_spot_check and ctx.cfg.direction.enabled:
         ctx.progress(STAGE, 0.7, "AI spot-checking cut boundaries")
         try:
@@ -203,14 +203,14 @@ def _blackframe_check(final: Path,
 
 def _vision_spot_check(ctx: PipelineContext, final: Path,
                        plan: dict) -> list[QCIssue]:
-    from ..llm.client import OllamaClient
+    from ..llm.client import client_for
 
     duration = plan["edited_duration"]
     n = min(6, max(2, int(duration // 120)))
     times = [duration * (i + 1) / (n + 1) for i in range(n)]
 
     issues: list[QCIssue] = []
-    client = OllamaClient(ctx.cfg.ollama)
+    client = client_for(ctx.cfg, "qc")
     with tempfile.TemporaryDirectory(prefix="vee_qc_") as td:
         for t in times:
             frame = Path(td) / f"f_{t:.0f}.jpg"

@@ -3,12 +3,55 @@
 
 projects_dir: ./projects
 
+llm:
+  # local = Ollama only
+  # openrouter = all LLM tasks through OpenRouter
+  # hybrid = OpenRouter for direction/retakes/reasoning, local for vision/QC
+  # codex / claude = use the logged-in CLI for text tasks.
+  # Claude image tasks fall back to fallback_provider; route vision/QC manually
+  # if you want a specific non-local provider for screenshots.
+  provider: local
+  fallback_provider: local
+
+  # Per-task provider overrides; null means use provider/hybrid defaults.
+  provider_reasoning: null
+  provider_direction: null
+  provider_retakes: null
+  provider_vision: null
+  provider_qc: null
+  provider_animation: null
+
+  # Per-task models. Use Ollama names for local, OpenRouter slugs for
+  # OpenRouter, or CLI model names for Codex/Claude.
+  model_reasoning: ""
+  model_direction: ""
+  model_retakes: ""
+  model_vision: ""
+  model_qc: ""
+  model_animation: ""
+  default_openrouter_model: openrouter/auto
+  default_codex_model: ""
+  default_claude_model: ""
+
 ollama:
   base_url: http://127.0.0.1:11434
   model: gemma4:12b          # editorial brain (text + vision)
   keep_alive: 0              # unload model between stages to free unified memory
   timeout_s: 600
   max_retries: 3
+
+openrouter:
+  base_url: https://openrouter.ai/api/v1
+  api_key: ""                # keep real key in .env as VEE_OPENROUTER_API_KEY
+  timeout_s: 600
+  max_retries: 3
+  app_name: vee video editing engine
+  site_url: ""
+
+cli_llm:
+  codex_bin: codex
+  claude_bin: claude
+  timeout_s: 900
 
 asr:
   model: large-v3
@@ -29,7 +72,7 @@ cuts:
   silence_gap_s: 0.6         # cut inter-word gaps longer than this
   pad_s: 0.15                # breathing room kept on each side of a cut
   min_segment_s: 0.4         # drop keep-segments shorter than this
-  llm_adjudication: true     # Gemma reviews repetition/false-start candidates
+  llm_adjudication: true     # configured LLM reviews repetition/false-starts
 
 render:
   width: 1920
@@ -56,7 +99,7 @@ shorts:
 
 direction:
   enabled: true              # the AI editorial brain (layouts, slides, chapters)
-  think: true                # let Gemma reason before deciding (better, slower)
+  think: true                # ask capable models to reason before deciding
 
 review_gate: false           # true (or folder tag *_undone_review) pauses after edit plan
 

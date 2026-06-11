@@ -1,9 +1,11 @@
 # vee — Video Editing Engine
 
-A fully local, AI-driven video production suite for macOS (Apple Silicon).
+A local-first, AI-driven video production suite for macOS (Apple Silicon).
 Drop a raw screen recording (plus optional camera video and microphone track)
 into a folder — get back a polished, publish-ready YouTube video, vertical
-short-form clips, and a timestamped markdown transcript. No cloud APIs.
+short-form clips, and a timestamped markdown transcript. The default LLM path
+is fully local; `.env` can route editorial reasoning through OpenRouter or the
+logged-in Codex/Claude CLIs when you want stronger models.
 
 ```
 projects/my-tutorial_undone/        ──►  projects/my-tutorial_done/
@@ -24,11 +26,11 @@ projects/my-tutorial_undone/        ──►  projects/my-tutorial_done/
    two-pass EBU R128 loudness normalization to −14 LUFS.
 3. **Transcription** — WhisperX large-v3 with word-level timestamps.
 4. **Cutting** — silences, filler words (um/uh), repeated takes and false
-   starts. Gemma 4 12B adjudicates ambiguous retakes; cuts are applied
+   starts. The configured LLM adjudicates ambiguous retakes; cuts are applied
    frame-accurately to screen AND camera together.
-5. **Scene understanding** — PySceneDetect + Gemma vision labels what's on
+5. **Scene understanding** — PySceneDetect + configured vision LLM labels what's on
    screen (code editor, terminal, browser, slides…).
-6. **AI direction** — Gemma 4 12B decides camera layouts (fullscreen / square
+6. **AI direction** — the configured direction model decides camera layouts (fullscreen / square
    PiP / hidden), title & chapter cards, text callouts, transition SFX,
    YouTube chapters, title, description and tags. Constrained to your brand
    kit's template catalog — it fills slots, it never free-forms design.
@@ -39,7 +41,7 @@ projects/my-tutorial_undone/        ──►  projects/my-tutorial_done/
    *edited* timeline. Hardware encoding (VideoToolbox).
 9. **Shorts** — 1–3 self-contained 9:16 highlights with big captions and a
    hook title.
-10. **QC** — duration/loudness/mid-word-cut/black-frame checks + Gemma vision
+10. **QC** — duration/loudness/mid-word-cut/black-frame checks + vision LLM
     spot-checks frames; report in `qc_report.md`.
 11. **Deliverables** — edited transcript markdown (new timestamps, layout log,
     removed-segment list), YouTube metadata, chapters.
@@ -60,7 +62,12 @@ mkdir -p ~/.vee/bin   # engine prefers ~/.vee/bin/ffmpeg automatically
 uv sync --extra asr --extra enhance --extra dev
 uv pip install -e .
 
-# 4. verify everything
+# 4. optional stronger LLM routing
+cp .env.example .env
+# edit .env: VEE_LLM_PROVIDER=local|openrouter|hybrid|codex|claude
+# for OpenRouter: set VEE_OPENROUTER_API_KEY and per-task model slugs
+
+# 5. verify everything
 .venv/bin/vee doctor
 ```
 
@@ -105,16 +112,30 @@ tweak them freely.
 padding, PiP size/corner, loudness target, shorts length, review gate,
 direction on/off, QC strictness.
 
+`.env` — local secrets and model routing. Key controls:
+
+- `VEE_LLM_PROVIDER=local|openrouter|hybrid|codex|claude`
+- `VEE_OPENROUTER_API_KEY=...`
+- `VEE_LLM_MODEL_DIRECTION`, `VEE_LLM_MODEL_RETAKES`,
+  `VEE_LLM_MODEL_REASONING`, `VEE_LLM_MODEL_VISION`, `VEE_LLM_MODEL_QC`
+- `VEE_LLM_PROVIDER_DIRECTION`, `VEE_LLM_PROVIDER_VISION`, etc. for
+  per-task provider overrides.
+
+When using `VEE_LLM_PROVIDER=claude`, route `VISION`/`QC` to `local`,
+`openrouter`, or `codex`; the Claude CLI backend here is text-only.
+
 ## Architecture notes
 
 - **Timebases.** Everything (transcript, EDL, layouts) lives in the *master*
   audio timebase; `SyncOffsets` maps it into each source video
   (`source_t = master_t + offset`). The model reasons in the *edited*
   timeline; fullscreen cards shift downstream times via `RenderPlan.to_final`.
-- **Local-only.** Whisper/pyannote telemetry is disabled; GSAP is vendored;
-  SFX are synthesized with ffmpeg. The only network use is pulling models.
-- **Memory budget (32 GB).** Gemma (~9 GB) and WhisperX (~3 GB) never run
-  concurrently — `keep_alive: 0` unloads the LLM between stages.
+- **Local-first.** Whisper/pyannote telemetry is disabled; GSAP is vendored;
+  SFX are synthesized with ffmpeg. In `local` mode, the LLM path stays on your
+  Mac. In `openrouter`/`hybrid` modes, only configured LLM calls leave the
+  machine.
+- **Memory budget (32 GB).** Local LLMs and WhisperX never need to stay loaded
+  together — `keep_alive: 0` unloads Ollama models between stages.
 - **Crash-safe.** Every stage checkpoints to `work/state.json`; `vee resume`
   (or the daemon) continues from the failed stage. Media paths are stored
   relative so folder retagging never breaks resume.

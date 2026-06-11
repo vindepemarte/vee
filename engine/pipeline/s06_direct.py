@@ -1,4 +1,4 @@
-"""S06 — Direction: Gemma decides layouts, inserts, SFX, chapters, metadata.
+"""S06 — Direction: the configured model plans visuals and metadata.
 
 The model sees ONE timeline — the EDITED video (post-cut). We convert layout
 and shorts spans back to master time afterwards. The model never free-forms
@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field
 
 from ..assets_lib import sfx_catalog
 from ..context import PipelineContext
-from ..llm.client import OllamaClient
+from ..llm.client import client_for
 from ..models import (Chapter, Direction, Insertion, LayoutSpan, SFXCue,
                       ShortPick, VideoMetadata)
 from ..render.timeline import edited_to_master, master_to_edited
@@ -163,7 +163,7 @@ def run(ctx: PipelineContext) -> None:
     brief = _build_brief(ctx, edited_dur, has_camera)
 
     ctx.progress(STAGE, 0.2, "AI directing the edit")
-    client = OllamaClient(ctx.cfg.ollama)
+    client = client_for(ctx.cfg, "direction")
     with _llm_ticker(ctx, 0.2, 0.75, "AI directing the edit"):
         raw = client.structured(
             LLMDirection, system=SYSTEM_PROMPT, user=brief,

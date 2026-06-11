@@ -73,7 +73,8 @@
                border:1px solid var(--border); }
   .row { display:flex; gap:10px; align-items:center; margin:12px 0; }
   .hist { color:var(--muted); font-size:13px; padding:6px 0;
-          border-bottom:1px solid var(--border); }
+          border-bottom:1px solid var(--border); cursor:pointer; }
+  .hist:hover b { color:var(--text); }
   .ok { color:var(--accent); } .bad { color:var(--err); }
   h3 { margin:18px 0 8px; font-size:15px; color:var(--muted);
        text-transform:uppercase; letter-spacing:1px; }
@@ -184,6 +185,11 @@ connect();
 setInterval(refresh, 7000);
 
 /* ---------------- project list ---------------- */
+function detailVideoIsPlaying() {
+  return Array.from(document.querySelectorAll("#detail video")).some(v =>
+    !v.paused && !v.ended && v.currentTime > 0);
+}
+
 async function refresh() {
   const s = await (await fetch("/api/status")).json();
   if (s.last_event && s.current) showProgress(s.last_event);
@@ -209,13 +215,15 @@ async function refresh() {
   }
 
   $("history").innerHTML = s.history.length
-    ? s.history.map(h => `<div class="hist">
+    ? s.history.map(h => `<div class="hist" onclick="openProject('${h.project}')">
         <span class="${h.outcome === "done" ? "ok" : "bad"}">●</span>
         <b>${h.project}</b> — ${h.outcome}${h.error ? ": " + h.error : ""}
         <span style="float:right">${h.took_s}s</span></div>`).join("")
     : '<div class="empty">nothing yet</div>';
 
-  if (selected) renderDetail(await (await fetch("/api/project/"+selected)).json());
+  if (selected && !detailVideoIsPlaying()) {
+    renderDetail(await (await fetch("/api/project/"+selected)).json());
+  }
 }
 
 async function openProject(name) {

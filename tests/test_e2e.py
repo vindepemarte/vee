@@ -1,7 +1,7 @@
 """End-to-end pipeline test on the synthetic fixture (slow, ~2-4 min).
 
 Requires: ffmpeg with libass (~/.vee/bin or PATH), macOS `say`, whisperx.
-LLM adjudication degrades gracefully if ollama is down, so the test only
+LLM adjudication degrades gracefully if the local provider is down, so the test only
 asserts the deterministic guarantees (pauses cut, sync preserved).
 """
 import json
