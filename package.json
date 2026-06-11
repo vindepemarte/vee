@@ -1,0 +1,51 @@
+{
+  "name": "@vindepemarte/vee",
+  "version": "0.1.0",
+  "description": "Local-first AI video editing engine with OpenRouter/local/CLI model routing",
+  "type": "commonjs",
+  "license": "MIT",
+  "author": "Vindepemarte",
+  "homepage": "https://github.com/vindepemarte/vee",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/vindepemarte/vee.git"
+  },
+  "bugs": {
+    "url": "https://github.com/vindepemarte/vee/issues"
+  },
+  "bin": {
+    "vee": "./npm/bin/vee.js"
+  },
+  "files": [
+    ".env.example",
+    "README.md",
+    "assets/**",
+    "brandkit/**",
+    "config.yaml",
+    "docs/**",
+    "engine/**/*.py",
+    "engine/web/ui/**",
+    "ia-logo-light.png",
+    "pyproject.toml",
+    "uv.lock",
+    "npm/bin/vee.js"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "pack:check": "npm pack --dry-run",
+    "test": "python -m pytest -q"
+  },
+  "keywords": [
+    "video",
+    "ai",
+    "editing",
+    "local-first",
+    "openrouter",
+    "ollama"
+  ],
+  "publishConfig": {
+    "access": "public"
+  }
+}

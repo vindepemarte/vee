@@ -1,6 +1,7 @@
 """Brand kit loading: one-time visual identity used by all generated assets."""
 from __future__ import annotations
 
+import os
 from functools import lru_cache
 from pathlib import Path
 
@@ -8,7 +9,7 @@ import yaml
 
 from .config import ENGINE_ROOT
 
-BRANDKIT_DIR = ENGINE_ROOT / "brandkit"
+BRANDKIT_DIR = Path(os.environ.get("VEE_BRANDKIT_DIR", ENGINE_ROOT / "brandkit")).expanduser()
 
 DEFAULTS: dict = {
     "name": "My Channel",

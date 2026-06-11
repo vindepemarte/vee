@@ -137,6 +137,7 @@ class WebCfg(BaseModel):
 
 
 class Config(BaseModel):
+    config_path: Path | None = Field(default=None, exclude=True)
     projects_dir: Path = Path("./projects")
     llm: LLMCfg = Field(default_factory=LLMCfg)
     ollama: OllamaCfg = Field(default_factory=OllamaCfg)
@@ -155,7 +156,7 @@ class Config(BaseModel):
 
     @classmethod
     def load(cls, path: Path | None = None) -> "Config":
-        path = path or Path(os.environ.get("VEE_CONFIG", DEFAULT_CONFIG_PATH))
+        path = (path or Path(os.environ.get("VEE_CONFIG", DEFAULT_CONFIG_PATH))).expanduser()
         _load_env_file(path.parent / ".env")
         data: dict[str, Any] = {}
         if path.exists():
@@ -163,6 +164,7 @@ class Config(BaseModel):
         _apply_env_overrides(data)
         cfg = cls.model_validate(data)
         cfg = cfg.model_copy(update={
+            "config_path": path,
             "projects_dir": _resolve(cfg.projects_dir, relative_to=path.parent)
         })
         return cfg
@@ -173,6 +175,10 @@ def _resolve(p: Path, relative_to: Path) -> Path:
     if not p.is_absolute():
         p = (relative_to / p).resolve()
     return p
+
+
+def active_config_path() -> Path:
+    return Path(os.environ.get("VEE_CONFIG", DEFAULT_CONFIG_PATH)).expanduser()
 
 
 def _load_env_file(path: Path) -> None:

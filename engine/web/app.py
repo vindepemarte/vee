@@ -12,7 +12,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from sse_starlette.sse import EventSourceResponse
 
 from ..brand import BRANDKIT_DIR
-from ..config import ENGINE_ROOT
+from ..config import ENGINE_ROOT, active_config_path
 from ..runner import approve_plan
 from ..state import ALL_TAGS, folder_tag, project_base_name
 
@@ -157,7 +157,7 @@ def create_app(state) -> FastAPI:
 
     @app.get("/api/config")
     def get_config_text() -> JSONResponse:
-        f = ENGINE_ROOT / "config.yaml"
+        f = active_config_path()
         return JSONResponse({"yaml": f.read_text() if f.exists() else ""})
 
     @app.post("/api/config")
@@ -166,7 +166,9 @@ def create_app(state) -> FastAPI:
         text = body.get("yaml", "")
         data = yaml.safe_load(text) or {}
         Config.model_validate(data)  # must parse AND validate
-        (ENGINE_ROOT / "config.yaml").write_text(text)
+        f = active_config_path()
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(text)
         return {"ok": True, "note": "restart the daemon to apply"}
 
     return app

@@ -14,7 +14,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from ..brand import load_brand, template_dir
+from ..brand import BRANDKIT_DIR, load_brand, template_dir
 from ..media import MediaError, run_ffmpeg
 
 log = logging.getLogger("vee.hf")
@@ -34,7 +34,7 @@ def resolve_logo(brand: dict) -> Path | None:
     from ..config import ENGINE_ROOT
     name = Path(str(raw)).name
     for cand in (Path(str(raw)).expanduser(),
-                 Path(__file__).resolve().parents[2] / "brandkit" / name,
+                 BRANDKIT_DIR / name,
                  ENGINE_ROOT / name):
         if cand.is_file():
             return cand

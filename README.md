@@ -46,7 +46,36 @@ projects/my-tutorial_undone/        ──►  projects/my-tutorial_done/
 11. **Deliverables** — edited transcript markdown (new timestamps, layout log,
     removed-segment list), YouTube metadata, chapters.
 
-## Setup
+## Install (global)
+
+```bash
+npm install -g @vindepemarte/vee
+vee setup
+vee
+```
+
+The global command creates an isolated user workspace:
+
+```text
+~/.vee/
+├── .env                 # provider, API keys, per-task model choices
+├── config.yaml          # thresholds, web port, projects_dir
+├── brandkit/            # brand.yaml + editable HTML templates
+├── projects/            # default watched project folder
+└── .venv/               # Python runtime managed by uv
+```
+
+On startup `vee` checks npm for a newer `@vindepemarte/vee` release. If one
+exists, it asks before running `npm install -g @vindepemarte/vee@latest`.
+Use `vee update` to check manually, `vee --no-update-check` for one run, or
+`VEE_NO_UPDATE_CHECK=1` for unattended launches.
+
+`vee setup` asks for provider mode (`local`, `openrouter`, `hybrid`, `codex`,
+or `claude`), OpenRouter API key when needed, model slugs/names, and basic
+brand kit values. If a configured local Ollama model is missing, setup offers
+to pull it.
+
+## Source/dev setup
 
 ```bash
 # 1. system deps
@@ -74,7 +103,7 @@ cp .env.example .env
 ## Usage
 
 ```bash
-vee daemon                  # watch projects/ + dashboard at localhost:8765
+vee daemon                  # watch projects dir + dashboard at localhost:8765
 vee run <folder>            # process one folder now (terminal progress bar)
 vee resume <folder>         # continue after a failure, from the last checkpoint
 vee review <folder>         # approve a paused edit plan and continue
@@ -101,18 +130,20 @@ shorts players), edit-plan review/approve, brand-kit and config editors.
 
 ### Brand kit
 
-Edit `brandkit/brand.yaml` (colors, fonts, channel name, logo) — every title
-card, chapter card, callout and caption follows it. Templates in
-`brandkit/templates/*.html` are plain HTML+GSAP (HyperFrames compositions);
-tweak them freely.
+Edit `~/.vee/brandkit/brand.yaml` for the global install, or
+`brandkit/brand.yaml` in a source checkout. Every title card, chapter card,
+callout and caption follows it. Templates in `brandkit/templates/*.html` are
+plain HTML+GSAP (HyperFrames compositions); tweak them freely.
 
 ### Configuration
 
-`config.yaml` — every threshold is documented inline: silence gap, cut
+`~/.vee/config.yaml` for the global install, or repo-local `config.yaml` in a
+source checkout — every threshold is documented inline: silence gap, cut
 padding, PiP size/corner, loudness target, shorts length, review gate,
 direction on/off, QC strictness.
 
-`.env` — local secrets and model routing. Key controls:
+`~/.vee/.env` for the global install, or repo-local `.env` in a source
+checkout — local secrets and model routing. Key controls:
 
 - `VEE_LLM_PROVIDER=local|openrouter|hybrid|codex|claude`
 - `VEE_OPENROUTER_API_KEY=...`
@@ -146,4 +177,13 @@ When using `VEE_LLM_PROVIDER=claude`, route `VISION`/`QC` to `local`,
 .venv/bin/python -m pytest -q            # unit tests (fast)
 .venv/bin/python -m pytest tests/test_e2e.py  # full pipeline on a synthetic
                                               # TTS fixture (~1 min, needs `say`)
+npm pack --dry-run                       # verify global npm package contents
+```
+
+## Maintainer release
+
+```bash
+npm pack --dry-run
+npm publish --access public
+npm view @vindepemarte/vee version
 ```
